@@ -1,0 +1,39 @@
+diff --git a/runtime/src/hle/guest_gles.cpp b/runtime/src/hle/guest_gles.cpp
+--- a/runtime/src/hle/guest_gles.cpp
++++ b/runtime/src/hle/guest_gles.cpp
+@@ -2819,7 +2819,7 @@
+         if (!ok) {
+             return;
+         }
+-        if (buffer == 0) {
++        {  // Record the buffer captured by the pointer call, including VBOs.
+             const std::lock_guard lock(state->mutex);
+             state->legacy_vertex.pointer = call.Arg(3);
+             state->legacy_vertex.buffer = buffer;
+@@ -2846,7 +2846,7 @@
+         if (!ok) {
+             return;
+         }
+-        if (buffer == 0) {
++        {  // Record the buffer captured by the pointer call, including VBOs.
+             const std::lock_guard lock(state->mutex);
+             state->legacy_color.pointer = call.Arg(3);
+             state->legacy_color.buffer = buffer;
+@@ -2873,7 +2873,7 @@
+         if (!ok) {
+             return;
+         }
+-        if (buffer == 0) {
++        {  // Record the buffer captured by the pointer call, including VBOs.
+             const std::lock_guard lock(state->mutex);
+             state->legacy_texcoord.pointer = call.Arg(3);
+             state->legacy_texcoord.buffer = buffer;
+@@ -2900,7 +2900,7 @@
+         if (!ok) {
+             return;
+         }
+-        if (buffer == 0) {
++        {  // Record the buffer captured by the pointer call, including VBOs.
+             const std::lock_guard lock(state->mutex);
+             state->legacy_normal.pointer = call.Arg(2);
+             state->legacy_normal.buffer = buffer;
