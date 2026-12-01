@@ -67,6 +67,21 @@ object Pv7EngineDetector {
                 .filterNot(ZipEntry::isDirectory)
                 .filter { it.name.endsWith("/libunity.so") }
 
+            // Minecraft PE Demo 0.2.1 is an ARM32 native guest. Its
+            // libminecraftpe.so is the stable fingerprint used by ARMbat.
+            val minecraftNative = entries.firstOrNull { entry ->
+                !entry.isDirectory &&
+                    Regex("^lib/(armeabi|armeabi-v7a)/libminecraftpe\\.so$")
+                        .matches(entry.name)
+            }
+            if (minecraftNative != null) {
+                return Pv7EngineFingerprint(
+                    id = "armbat",
+                    version = "0.2.1",
+                    evidence = minecraftNative.name
+                )
+            }
+
             for (entry in unityLibraries) {
                 val version = zip.getInputStream(entry).use {
                     scanUnityVersion(it, maxBytes = 64L * 1024L * 1024L)
