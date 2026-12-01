@@ -1,0 +1,11 @@
+{
+  "packageName": "com.mojang.minecraftpe.demo",
+  "versionName": "0.2.1",
+  "tested": false,
+  "recommendedModules": [
+    "core-compat",
+    "armbat-compat"
+  ],
+  "blacklist": [],
+  "notes": "Experimental Minecraft PE Demo target. Requires the ARMbat runtime payload and guest Activity/JNI shim before it can be built."
+}
