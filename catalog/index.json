@@ -24,7 +24,7 @@
   ],
   "apps": [
     "apps/com.dts.freefireth.json",
-    "apps/com.joydo.minecraftpe.demo.json",
+    "apps/com.mojang.minecraftpe.demo.json",
     "apps/com.joydo.minestrikenew.json",
     "apps/com.sakis25games.gunsandspurs.json",
     "apps/com.turner.bestparkintheuniverse.json"
