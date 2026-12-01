@@ -24,7 +24,6 @@ data class Pv7BuildPlan(
 ) {
     val backendDescriptors: List<Pv7BackendDescriptor>
         get() = selectedModules.mapNotNull { it.backend }
- {
     val requiresWrapper: Boolean
         get() = enableCoreCompatibility || compatModules.isNotEmpty() || requiredOptions.isNotEmpty()
 
