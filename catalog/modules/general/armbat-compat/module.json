@@ -20,7 +20,8 @@
   "payloadFiles": [
     "lib/arm64-v8a/libarmbat_jni.so",
     "lib/arm64-v8a/libguestsdk.so",
-    "assets/guestplatform.dex"
+    "assets/guestplatform.dex",
+    "assets/classes2.dex"
   ],
   "backend": {
     "id": "armbat",
@@ -30,7 +31,8 @@
       "lib/arm64-v8a/libguestsdk.so"
     ],
     "dexAssets": [
-      "assets/guestplatform.dex"
+      "assets/guestplatform.dex",
+      "assets/classes2.dex"
     ],
     "hostProperties": {
       "guest.engine": "armbat",
