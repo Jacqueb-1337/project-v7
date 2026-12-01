@@ -257,6 +257,12 @@ class Pv7WrapperAssembler {
             }
             props.setProperty("pv7.backend", descriptor.id)
             props.setProperty("pv7.backend.launchMode", descriptor.launchMode)
+            if (props.getProperty("guest.package").isNullOrBlank()) {
+                props.setProperty("guest.package", config.guestPackageName ?: config.packageName)
+            }
+            config.versionCode?.takeIf { it > 0 }?.let {
+                props.setProperty("guest.versionCode", it.toString())
+            }
             descriptor.hostProperties.forEach { (key, value) ->
                 if (key.isNotBlank()) props.setProperty(key, value)
             }
