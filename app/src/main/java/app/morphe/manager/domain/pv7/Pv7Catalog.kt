@@ -39,6 +39,15 @@ data class Pv7PatchOperation(
 )
 
 @Serializable
+data class Pv7BackendDescriptor(
+    val id: String,
+    val launchMode: String = "generic",
+    val nativeLibraries: List<String> = emptyList(),
+    val dexAssets: List<String> = emptyList(),
+    val hostProperties: Map<String, String> = emptyMap()
+)
+
+@Serializable
 data class Pv7ModuleManifest(
     val id: String,
     val name: String,
@@ -52,6 +61,7 @@ data class Pv7ModuleManifest(
     val conflicts: List<Pv7ModuleConflict> = emptyList(),
     val operations: List<Pv7PatchOperation> = emptyList(),
     val payloadFiles: List<String> = emptyList(),
+    val backend: Pv7BackendDescriptor? = null,
     @Transient val sourceAssetPath: String = ""
 )
 
