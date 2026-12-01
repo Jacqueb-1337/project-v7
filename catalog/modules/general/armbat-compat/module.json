@@ -1,0 +1,21 @@
+{
+  "id": "armbat-compat",
+  "name": "ARMbat / Minecraft PE Compatibility",
+  "version": "0.3.0",
+  "kind": "general",
+  "category": "Engine compatibility",
+  "description": "Experimental ARM32 Minecraft PE runtime based on the ARMbat compatibility layer. The runtime payload is pending integration into the PV7 catalog.",
+  "targets": {
+    "abis": ["armeabi", "armeabi-v7a"],
+    "engines": ["armbat"]
+  },
+  "dependencies": ["core-compat"],
+  "suggestedWhenMatched": true,
+  "operations": [
+    {
+      "type": "compat.module",
+      "value": "armbat"
+    }
+  ],
+  "payloadFiles": []
+}
