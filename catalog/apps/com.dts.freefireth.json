@@ -1,5 +1,6 @@
 {
     "displayName":  "Free Fire (2019)",
+    "iconUrl": "https://raw.githubusercontent.com/Jacqueb-1337/project-v7/main/catalog/apps/icons/com.dts.freefireth.png",
     "packageName":  "com.dts.freefireth",
     "pinnedByDefault":  false,
     "recommendedVersion":  "1.30.0",
