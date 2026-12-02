@@ -24,5 +24,35 @@
   "payloadFiles": [
     "lib/arm64-v8a/libpv7host.so.pv7z",
     "assets/pv7/runtime-import-handlers.txt"
-  ]
+  ],
+  "guestLayout": {
+    "files": [
+      {
+        "sources": [
+          "lib/armeabi-v7a/libmain.so",
+          "lib/armeabi/libmain.so"
+        ],
+        "destination": "assets/guest/libmain.so"
+      },
+      {
+        "sources": [
+          "lib/armeabi-v7a/libunity.so",
+          "lib/armeabi/libunity.so"
+        ],
+        "destination": "assets/guest/libunity.so"
+      },
+      {
+        "sources": [
+          "lib/armeabi-v7a/libmono.so",
+          "lib/armeabi/libmono.so"
+        ],
+        "destination": "assets/guest/libmono.so"
+      }
+    ],
+    "copyAssets": true,
+    "requiredEntries": [
+      "assets/bin/Data/globalgamemanagers",
+      "assets/bin/Data/Managed/mscorlib.dll"
+    ]
+  }
 }

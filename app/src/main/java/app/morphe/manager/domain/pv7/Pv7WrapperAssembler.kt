@@ -35,10 +35,84 @@ data class Pv7GuestPayload(
     val dataDir: File
 ) : Pv7StagedGuest
 
+data class Pv7LayoutGuest(
+    override val root: File,
+    val filesByDestination: Map<String, File>
+) : Pv7StagedGuest
+
 class Pv7WrapperAssembler {
     companion object {
         const val LAUNCHER_ICON_APK_PATH = "res/drawable/pv7_launcher_icon.png"
         const val COMPAT_PROPERTIES_APK_PATH = "assets/pv7/compat.properties"
+    }
+
+    fun stageGuestLayout(inputApk: File, stagingRoot: File, layout: Pv7GuestLayout): Pv7LayoutGuest {
+        val staged = linkedMapOf<String, File>()
+        fun stage(zip: ZipFile, entry: java.util.zip.ZipEntry, destination: String) {
+            val prefix = destination.split('/')
+            if (prefix.any { it.isBlank() || it == "." || it == ".." || '\\' in it } ||
+                prefix.first() != "assets" || prefix.size < 2 || prefix[1] == "pv7"
+            ) throw IOException("Invalid guest asset destination: $destination")
+            if (destination in staged) throw IOException("Duplicate guest asset destination: $destination")
+            val output = safeChild(File(stagingRoot, "layout"), destination)
+            output.parentFile?.mkdirs()
+            zip.getInputStream(entry).use { input -> output.outputStream().use(input::copyTo) }
+            staged[destination] = output
+        }
+        ZipFile(inputApk).use { zip ->
+            layout.requiredEntries.forEach { path ->
+                if (zip.getEntry(path)?.isDirectory != false) {
+                    throw IOException("Required guest APK entry missing: $path")
+                }
+            }
+            layout.files.forEach { rule ->
+                val entry = rule.sources.asSequence().mapNotNull(zip::getEntry)
+                    .firstOrNull { !it.isDirectory }
+                    ?: throw IOException("Required guest file missing: ${rule.sources.joinToString()}")
+                if (rule.arm32Elf) {
+                    val header = ByteArray(20)
+                    zip.getInputStream(entry).use { stream ->
+                        java.io.DataInputStream(stream).readFully(header)
+                    }
+                    val signature = byteArrayOf(0x7f, 0x45, 0x4c, 0x46, 1, 1)
+                    if (entry.size !in 20L..(192L * 1024 * 1024) ||
+                        !header.copyOf(6).contentEquals(signature) ||
+                        header[18] != 40.toByte() || header[19] != 0.toByte()
+                    ) throw IOException("Invalid ARM32 guest library: ${entry.name}")
+                }
+                stage(zip, entry, rule.destination)
+            }
+            if (layout.copyAssets) {
+                zip.entries().asSequence().filter { !it.isDirectory && it.name.startsWith("assets/") }
+                    .filterNot { it.name.split('/').getOrNull(1) in setOf("pv7", "guest", "bootstrap") }
+                    .filterNot { it.name in staged }
+                    .forEach { stage(zip, it, it.name) }
+            }
+        }
+        return Pv7LayoutGuest(stagingRoot, staged)
+    }
+
+    fun prepareTemplate(assets: AssetManager, backendModule: Pv7ModuleManifest?, destination: File) {
+        val relative = backendModule?.backend?.wrapperTemplate
+        if (relative == null) {
+            assets.open("pv7/templates/pv7-host-template.apk").use { input ->
+                destination.outputStream().use(input::copyTo)
+            }
+            return
+        }
+        val module = requireNotNull(backendModule)
+        if (relative !in module.payloadFiles ||
+            relative.split('/').any { it.isBlank() || it == "." || it == ".." || '\\' in it }
+        ) throw IOException("Wrapper template must be a declared module payload")
+        val source = module.sourceAssetPath
+        val input = when {
+            source.startsWith("file:") ->
+                safeChild(File(source.removePrefix("file:"), "payload"), relative).inputStream()
+            source.startsWith("asset:") ->
+                assets.open(source.removePrefix("asset:").trimEnd('/') + "/payload/" + relative)
+            else -> throw IOException("Backend module has no validated payload source")
+        }
+        input.use { stream -> destination.outputStream().use(stream::copyTo) }
     }
 
     fun extractLegacyUnityGuest(inputApk: File, stagingRoot: File): Pv7GuestPayload {
@@ -177,11 +251,19 @@ class Pv7WrapperAssembler {
                     replaceFile(module, guestPayload.libMono, "assets/guest/libmono.so")
                 }
                 is Pv7CocosGuestPayload -> {
-                    validateCocosPayload(guestPayload, config, selectedModules)
+                    validateCocosPayload(guestPayload.nativeLibrary, config, selectedModules)
                     replaceFile(module, guestPayload.nativeLibrary, "assets/guest/libgame.so")
                     // Use the existing proven Android AssetManager bridge; keep original.apk
                     // in scratch only, never bundle a second copy of the APK.
                     copyCocosAssets(guestPayload)
+                }
+                is Pv7LayoutGuest -> {
+                    if (selectedModules.any { it.id == Pv7GuestBackend.COCOS_MODULE }) {
+                        val library = guestPayload.filesByDestination["assets/guest/libgame.so"]
+                            ?: throw IOException("The selected guest layout did not stage the Cocos library")
+                        validateCocosPayload(library, config, selectedModules)
+                    }
+                    guestPayload.filesByDestination.forEach { (path, file) -> replaceFile(module, file, path) }
                 }
                 is Pv7ApkGuest -> replaceFile(module, guestPayload.apk, "assets/guest/original.apk")
                 else -> throw IOException("Unknown guest backend")
@@ -199,6 +281,7 @@ class Pv7WrapperAssembler {
                 }
             overlayModulePayloads(module, assets, selectedModules, guestPayload.root, config)
             applyModuleBackendDescriptors(module, selectedModules, guestPayload.root, config)
+            applyWrapperModuleProperties(module, selectedModules, guestPayload.root, config)
 
             applyGenericGuestStoragePaths(module, config.guestPackageName?.takeIf { it.isNotBlank() } ?: config.packageName, guestPayload.root, config.versionCode)
             if (guestPayload is Pv7CocosGuestPayload) {
@@ -231,6 +314,36 @@ class Pv7WrapperAssembler {
         } finally {
             runCatching { module.close() }
         }
+    }
+
+    private fun applyWrapperModuleProperties(
+        apk: ApkModule,
+        modules: List<Pv7ModuleManifest>,
+        scratchRoot: File,
+        config: Pv7WrapperConfig
+    ) {
+        val ordered = modules.sortedWith(compareBy<Pv7ModuleManifest> { it.kind != Pv7ModuleKind.GENERAL }
+            .thenBy { it.id })
+        ordered.forEach { module ->
+            module.requiredWrapperEntries.forEach { path ->
+                if (apk.getInputSource(path) == null) {
+                    throw IOException("Module ${module.id} requires wrapper entry $path")
+                }
+            }
+        }
+        if (ordered.none { it.wrapperProperties.isNotEmpty() }) return
+        val path = "assets/pv7/host.properties"
+        val props = java.util.Properties()
+        apk.getInputSource(path)?.openStream()?.bufferedReader()?.use { props.load(it) }
+        ordered.forEach { module ->
+            module.wrapperProperties.forEach { (key, value) -> props.setProperty(key, value) }
+        }
+        props.setProperty("guest.package", config.guestPackageName ?: config.packageName)
+        props.setProperty("guest.versionCode", (config.versionCode ?: 0).toString())
+        val output = File(scratchRoot, "generated/module-host.properties")
+        output.parentFile?.mkdirs()
+        output.writer(Charsets.UTF_8).use { props.store(it, null) }
+        replaceFile(apk, output, path)
     }
 
     private fun modulesContainBestPark(modules: List<Pv7ModuleManifest>) =
@@ -289,7 +402,7 @@ class Pv7WrapperAssembler {
         replaceFile(apk, output, "assets/pv7/host.properties")
     }
 
-    private fun validateCocosPayload(payload: Pv7CocosGuestPayload, config: Pv7WrapperConfig,
+    private fun validateCocosPayload(nativeLibrary: File, config: Pv7WrapperConfig,
                                         modules: List<Pv7ModuleManifest>) {
         if (modules.none { it.id == Pv7GuestBackend.COCOS_MODULE })
             throw IOException("Select Cocos2d-x Compatibility to build this APK")
@@ -308,7 +421,7 @@ class Pv7WrapperAssembler {
             throw IOException("Best Park compatibility requires a verified version 16 APK (1.2.0 or 1.2.1)")
         }
         val sha = java.security.MessageDigest.getInstance("SHA-256")
-        payload.nativeLibrary.inputStream().use { input ->
+        nativeLibrary.inputStream().use { input ->
             val buffer = ByteArray(65536)
             while (true) {
                 val n = input.read(buffer)
@@ -504,7 +617,7 @@ class Pv7WrapperAssembler {
 
             if (sourceRoot.startsWith("file:")) {
                 val payloadRoot = File(sourceRoot.removePrefix("file:"), "payload")
-                module.payloadFiles.forEach { relative ->
+                module.payloadFiles.filterNot { it == module.backend?.wrapperTemplate }.forEach { relative ->
                     val source = safeChild(payloadRoot, relative)
                     if (!source.isFile) {
                         throw IOException("PV7 module payload missing: " + module.id + "/" + relative)
@@ -522,7 +635,7 @@ class Pv7WrapperAssembler {
             val payloadRoot = assetModuleRoot + "/payload"
             if (module.payloadFiles.isNotEmpty()) {
                 val moduleScratch = File(scratchRoot, "module-payloads/" + module.id)
-                module.payloadFiles.forEach { relative ->
+                module.payloadFiles.filterNot { it == module.backend?.wrapperTemplate }.forEach { relative ->
                     val target = safeChild(moduleScratch, relative)
                     target.parentFile?.mkdirs()
                     assets.open(payloadRoot + "/" + relative).use { input ->

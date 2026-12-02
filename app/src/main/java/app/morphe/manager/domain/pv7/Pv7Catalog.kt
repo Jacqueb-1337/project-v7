@@ -39,9 +39,25 @@ data class Pv7PatchOperation(
 )
 
 @Serializable
+data class Pv7GuestFileRule(
+    val sources: List<String>,
+    val destination: String,
+    val arm32Elf: Boolean = false
+)
+
+@Serializable
+data class Pv7GuestLayout(
+    val files: List<Pv7GuestFileRule> = emptyList(),
+    val copyAssets: Boolean = false,
+    val requiredEntries: List<String> = emptyList()
+)
+
+@Serializable
 data class Pv7BackendDescriptor(
     val id: String,
     val launchMode: String = "generic",
+    val wrapperTemplate: String? = null,
+    val guestLayout: Pv7GuestLayout? = null,
     val nativeLibraries: List<String> = emptyList(),
     val dexAssets: List<String> = emptyList(),
     val hostProperties: Map<String, String> = emptyMap()
@@ -62,6 +78,9 @@ data class Pv7ModuleManifest(
     val operations: List<Pv7PatchOperation> = emptyList(),
     val payloadFiles: List<String> = emptyList(),
     val backend: Pv7BackendDescriptor? = null,
+    val guestLayout: Pv7GuestLayout? = null,
+    val wrapperProperties: Map<String, String> = emptyMap(),
+    val requiredWrapperEntries: List<String> = emptyList(),
     @Transient val sourceAssetPath: String = ""
 )
 

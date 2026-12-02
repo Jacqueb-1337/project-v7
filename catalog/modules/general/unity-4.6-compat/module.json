@@ -29,5 +29,35 @@
   ],
   "payloadFiles": [
     "assets/pv7/compat.properties"
-  ]
+  ],
+  "guestLayout": {
+    "files": [
+      {
+        "sources": [
+          "lib/armeabi-v7a/libmain.so",
+          "lib/armeabi/libmain.so"
+        ],
+        "destination": "assets/guest/libmain.so"
+      },
+      {
+        "sources": [
+          "lib/armeabi-v7a/libunity.so",
+          "lib/armeabi/libunity.so"
+        ],
+        "destination": "assets/guest/libunity.so"
+      },
+      {
+        "sources": [
+          "lib/armeabi-v7a/libmono.so",
+          "lib/armeabi/libmono.so"
+        ],
+        "destination": "assets/guest/libmono.so"
+      }
+    ],
+    "copyAssets": true,
+    "requiredEntries": [
+      "assets/bin/Data/mainData",
+      "assets/bin/Data/Managed/mscorlib.dll"
+    ]
+  }
 }

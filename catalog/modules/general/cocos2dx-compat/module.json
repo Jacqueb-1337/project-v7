@@ -27,5 +27,28 @@
   "payloadFiles": [
     "lib/arm64-v8a/libpv7cocosprobe.so.pv7z",
     "lib/x86_64/libpv7cocosprobe.so.pv7z"
+  ],
+  "guestLayout": {
+    "files": [
+      {
+        "sources": [
+          "lib/armeabi-v7a/libgame.so",
+          "lib/armeabi-v7a/libcocos2dcpp.so",
+          "lib/armeabi/libgame.so",
+          "lib/armeabi/libcocos2dcpp.so"
+        ],
+        "destination": "assets/guest/libgame.so",
+        "arm32Elf": true
+      }
+    ],
+    "copyAssets": true
+  },
+  "wrapperProperties": {
+    "guest.engine": "cocos2dx",
+    "guest.bestPark": "false"
+  },
+  "requiredWrapperEntries": [
+    "lib/arm64-v8a/libpv7cocosprobe.so",
+    "lib/x86_64/libpv7cocosprobe.so"
   ]
 }

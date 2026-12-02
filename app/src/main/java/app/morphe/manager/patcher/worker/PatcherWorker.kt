@@ -474,10 +474,15 @@ class PatcherWorker(
                 pv7Work.mkdirs()
 
                 try {
-                    val templateApk = File(pv7Work, "pv7-host-template.apk")
-                    applicationContext.assets.open("pv7/templates/pv7-host-template.apk").use { input ->
-                        templateApk.outputStream().use(input::copyTo)
+                    val backendModules = pv7BuildPlan.selectedModules.filter { it.backend != null }
+                    if (backendModules.size > 1) {
+                        throw java.io.IOException("Select only one PV7 backend module")
                     }
+                    val backendModule = backendModules.singleOrNull()
+                    val descriptor = backendModule?.backend
+                    val assembler = Pv7WrapperAssembler()
+                    val templateApk = File(pv7Work, "pv7-host-template.apk")
+                    assembler.prepareTemplate(applicationContext.assets, backendModule, templateApk)
 
                     fun optionValue(operationType: String): String? =
                         pv7BuildPlan.requiredOptions
@@ -520,14 +525,16 @@ class PatcherWorker(
                             iconFile
                         }
 
-                    val assembler = Pv7WrapperAssembler()
                     val guestRoot = File(pv7Work, "guest").apply { mkdirs() }
-                    val moduleBackends = pv7BuildPlan.backendDescriptors
-                    if (moduleBackends.size > 1) {
-                        throw java.io.IOException("Select only one PV7 backend module")
+                    val layouts = (listOfNotNull(descriptor?.guestLayout) +
+                        pv7BuildPlan.selectedModules.mapNotNull { it.guestLayout }).distinct()
+                    if (layouts.size > 1) {
+                        throw java.io.IOException("Selected PV7 modules declare conflicting guest layouts")
                     }
+                    val guestLayout = layouts.singleOrNull()
                     val guestPayload = when {
-                        moduleBackends.isNotEmpty() ->
+                        guestLayout != null -> assembler.stageGuestLayout(inputFile, guestRoot, guestLayout)
+                        descriptor != null ->
                             app.morphe.manager.domain.pv7.Pv7ApkGuest(guestRoot, inputFile)
                         app.morphe.manager.domain.pv7.Pv7EngineDetector.detect(inputFile)?.id == "cocos2dx" ->
                             app.morphe.manager.domain.pv7.Pv7CocosGuestPackager.stage(inputFile, guestRoot)
