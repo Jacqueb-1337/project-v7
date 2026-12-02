@@ -1,9 +1,1 @@
-{
-  "id":"armbat-compat","name":"ARMbat / Minecraft PE Compatibility","version":"0.3.0","kind":"general","category":"Engine compatibility",
-  "description":"Experimental ARM32 Minecraft PE runtime migrated from the working ARMbat test APK.",
-  "targets":{"abis":["armeabi","armeabi-v7a"],"engines":["armbat"]},
-  "dependencies":["core-compat"],"suggestedWhenMatched":true,
-  "operations":[{"type":"compat.module","value":"armbat"}],
-  "payloadFiles":["lib/arm64-v8a/libarmbat_jni.so","lib/arm64-v8a/libguestsdk.so","assets/guestplatform.dex","assets/classes2.dex"],
-  "backend":{"id":"armbat","launchMode":"generic","launcherClass":"dev.armbat.GuestLauncher","launcherMethod":"launch","guestStaging":"original-apk","nativeLibraries":["lib/arm64-v8a/libarmbat_jni.so","lib/arm64-v8a/libguestsdk.so"],"dexAssets":["assets/guestplatform.dex","assets/classes2.dex"],"hostProperties":{"guest.engine":"armbat","guest.backend":"armbat"}}
-}
+{"id":"armbat-compat","name":"ARMbat Compatibility Backend","version":"0.3.0","kind":"general","category":"Engine compatibility","description":"Experimental ARM32 guest runtime backend. It is selected by compatible app profiles such as Minecraft PE.","targets":{"abis":["armeabi","armeabi-v7a"],"engines":["armbat"]},"dependencies":["core-compat"],"suggestedWhenMatched":true,"operations":[{"type":"compat.module","value":"armbat"}],"payloadFiles":["lib/arm64-v8a/libarmbat_jni.so","lib/arm64-v8a/libguestsdk.so","assets/guestplatform.dex","assets/classes2.dex"],"backend":{"id":"armbat","launchMode":"generic","launcherClass":"dev.armbat.GuestLauncher","launcherMethod":"launch","guestStaging":"armbat-apk","nativeLibraries":["lib/arm64-v8a/libarmbat_jni.so","lib/arm64-v8a/libguestsdk.so"],"dexAssets":["assets/guestplatform.dex","assets/classes2.dex"],"hostProperties":{"guest.engine":"armbat","guest.backend":"armbat"}}}
