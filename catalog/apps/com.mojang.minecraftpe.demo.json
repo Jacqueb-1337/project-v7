@@ -2,11 +2,13 @@
   "packageName": "com.mojang.minecraftpe.demo",
   "displayName": "Minecraft PE Demo",
   "recommendedVersion": "0.2.1",
-  "versions": ["0.2.1"],
+  "versions": [
+    "0.2.1"
+  ],
   "pinnedByDefault": false,
   "engine": "ARMbat",
-  "experimental": true,
-  "gameplayTested": false,
-  "notes": "Experimental target. Catalog profile added while ARMbat runtime integration is being completed.",
+  "experimental": false,
+  "gameplayTested": true,
+  "notes": "Playable in tested Creative gameplay using ARMbat. Remote LAN discovery is optional and off by default; a full remote player join has not been verified.",
   "iconUrl": "https://raw.githubusercontent.com/Jacqueb-1337/project-v7/main/catalog/apps/icons/com.mojang.minecraftpe.demo.png"
 }

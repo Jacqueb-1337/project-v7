@@ -8,16 +8,16 @@
   ],
   "id": "minecraftpe-demo-0.2.1-untested",
   "maintainer": "Project V7",
-  "notes": "Experimental Minecraft PE Demo target. Requires the ARMbat runtime payload and guest Activity/JNI shim before it can be built.",
+  "notes": "Playable in tested Creative gameplay using ARMbat. Optional remote LAN discovery is off by default.",
   "packageId": "com.mojang.minecraftpe.demo",
   "recommendedModules": [
     "core-compat",
     "armbat-compat",
     "minecraft-demo-remote-lan"
   ],
-  "tested": false,
+  "tested": true,
   "versions": [
     "0.2.1"
   ],
-  "playable": false
+  "playable": true
 }
