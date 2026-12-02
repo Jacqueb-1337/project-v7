@@ -42,6 +42,11 @@ object Pv7GuestBackend {
             (!isBestPark(target) || BEST_PARK_MODULE in selected) &&
             (target.engine?.version != "5.6.1f1" || UNITY56_MODULE in selected)
 
+    fun canProceed(target: Pv7AppTarget, plan: Pv7ResolutionPlan): Boolean {
+        if (plan.profile != null) return canProceed(target, plan.selectedModuleIds)
+        return plan.visibleModules.count { it.selected && it.manifest.isRuntimeBackend } == 1
+    }
+
     fun selectionExplanation(target: Pv7AppTarget): String =
         if (isBestPark(target)) "Select Best Park Cocos compatibility and its Cocos2d-x dependency to continue."
         else if (isCocos(target)) "Select Cocos2d-x Compatibility to continue. Unofficial games are experimental."

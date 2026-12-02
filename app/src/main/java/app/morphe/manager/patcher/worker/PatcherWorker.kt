@@ -536,18 +536,27 @@ class PatcherWorker(
                         guestLayout != null -> assembler.stageGuestLayout(inputFile, guestRoot, guestLayout)
                         descriptor != null ->
                             app.morphe.manager.domain.pv7.Pv7ApkGuest(guestRoot, inputFile)
-                        app.morphe.manager.domain.pv7.Pv7EngineDetector.detect(inputFile)?.id == "cocos2dx" ->
+                        app.morphe.manager.domain.pv7.Pv7GuestBackend.COCOS_MODULE in pv7BuildPlan.selectedModuleIds ->
                             app.morphe.manager.domain.pv7.Pv7CocosGuestPackager.stage(inputFile, guestRoot)
                         else -> assembler.extractLegacyUnityGuest(inputFile, guestRoot)
                     }
 
-                    val wrapperPackage = optionValue("wrapper.setPackageId")
-                        ?: args.packageName + ".pv7"
+                    val nativeFallback = pv7BuildPlan.selectedModules.any { it.preserveNativeArm32 }
+                    val dualAbiTemplate = if (nativeFallback) File(pv7Work, "pv7-dual-abi.apk") else null
+                    val wrapperPackage = if (dualAbiTemplate != null) {
+                        val requested = optionValue("wrapper.setPackageId")
+                        if (requested != null && requested != args.packageName) {
+                            throw java.io.IOException("Native fallback requires the original package ID")
+                        }
+                        assembler.prepareDualAbiTemplate(inputFile, templateApk, dualAbiTemplate)
+                    } else {
+                        optionValue("wrapper.setPackageId") ?: args.packageName + ".pv7"
+                    }
                     val launcherLabel = optionValue("wrapper.setLauncherLabel") ?: sourceLabel
                     val guestPackage = optionValue("guest.setPackageId") ?: args.packageName
 
                     assembler.assembleFromTemplate(
-                        templateApk = templateApk,
+                        templateApk = dualAbiTemplate ?: templateApk,
                         guestPayload = guestPayload,
                         outputApk = patchedApk,
                         config = Pv7WrapperConfig(

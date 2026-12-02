@@ -81,6 +81,7 @@ data class Pv7ModuleManifest(
     val guestLayout: Pv7GuestLayout? = null,
     val wrapperProperties: Map<String, String> = emptyMap(),
     val requiredWrapperEntries: List<String> = emptyList(),
+    val preserveNativeArm32: Boolean = false,
     @Transient val sourceAssetPath: String = ""
 )
 
@@ -144,6 +145,11 @@ data class Pv7ResolutionPlan(
     val issues: List<String>
 )
 
+val Pv7ModuleManifest.isRuntimeBackend: Boolean
+    get() = backend != null ||
+        (kind == Pv7ModuleKind.GENERAL && guestLayout != null) ||
+        id in setOf("armbat-compat", "cocos2dx-compat", "unity-4.6-compat", "unity-5.6-compat")
+
 object Pv7CatalogResolver {
     fun resolve(
         target: Pv7AppTarget,
@@ -151,19 +157,28 @@ object Pv7CatalogResolver {
         profiles: List<Pv7CompatibilityProfile>,
         userSelectedModuleIds: Set<String>? = null
     ): Pv7ResolutionPlan {
-        fun engineMismatch(module: Pv7ModuleManifest): Boolean {
-            val engine = target.engine?.id ?: return false
-            return module.targets.engines.isNotEmpty() && engine !in module.targets.engines
-        }
         val byId = modules.associateBy { it.id }
         val profile = profiles
             .filter { (it.tested || it.playable) && it.matches(target) }
             .maxByOrNull { it.matchSpecificity(target) }
 
+        fun engineMismatch(module: Pv7ModuleManifest): Boolean {
+            if (profile == null && module.isRuntimeBackend) return false
+            val engine = target.engine?.id ?: return false
+            return module.targets.engines.isNotEmpty() && engine !in module.targets.engines
+        }
+
         val profileRecommended = profile?.recommendedModules.orEmpty().toSet()
         val testedRecommended = if (profile?.tested == true) profileRecommended else emptySet()
         val engineSuggested = if (profile == null) {
-            modules.filter { it.suggestedWhenMatched && it.isDesignedFor(target) }.mapTo(linkedSetOf()) { it.id }
+            val detectedBackend = modules
+                .filter { it.isRuntimeBackend && target.engine?.id in it.targets.engines && it.isDesignedFor(target) }
+                .sortedWith(compareByDescending<Pv7ModuleManifest> { it.targets.engineVersions.isNotEmpty() }
+                    .thenByDescending { it.suggestedWhenMatched }.thenBy { it.id })
+                .firstOrNull()
+            modules.filter { !it.isRuntimeBackend && it.suggestedWhenMatched && it.isDesignedFor(target) }
+                .mapTo(linkedSetOf()) { it.id }
+                .apply { detectedBackend?.let { add(it.id) } }
         } else {
             emptySet()
         }
@@ -227,6 +242,9 @@ object Pv7CatalogResolver {
         }
 
         val selectedManifests = selected.mapNotNull(byId::get)
+        if (profile == null && selectedManifests.count { it.isRuntimeBackend } > 1) {
+            issues += "Select one runtime backend for this APK."
+        }
 
         for (module in selectedManifests) {
             for (conflict in module.conflicts) {
@@ -262,7 +280,10 @@ object Pv7CatalogResolver {
         val hidden = mutableListOf<Pv7HiddenModule>()
         val visible = mutableListOf<Pv7VisibleModule>()
 
-        modules.sortedWith(compareBy<Pv7ModuleManifest>({ it.category }, { it.name })).forEach { module ->
+        modules.sortedWith(compareBy<Pv7ModuleManifest>(
+            { if (profile == null && it.isRuntimeBackend && it.id in engineSuggested) 0 else 1 },
+            { it.category }, { it.name }
+        )).forEach { module ->
             if (engineMismatch(module)) {
                 hidden += Pv7HiddenModule(module, "Different game engine.")
                 return@forEach
@@ -283,7 +304,9 @@ object Pv7CatalogResolver {
             }
 
             val badge = when {
-                module.id in testedRecommended -> Pv7ModuleBadge.RECOMMENDED
+                module.id in testedRecommended ||
+                    (profile == null && module.isRuntimeBackend && module.id in engineSuggested) ->
+                    Pv7ModuleBadge.RECOMMENDED
                 module.id in engineSuggested || module.id in profileRecommended -> Pv7ModuleBadge.ENGINE_SUGGESTED
                 module.id in dependencyOnly -> Pv7ModuleBadge.DEPENDENCY
                 module.isDesignedFor(target) -> Pv7ModuleBadge.COMPATIBLE

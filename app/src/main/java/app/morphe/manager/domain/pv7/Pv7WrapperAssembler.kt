@@ -115,6 +115,102 @@ class Pv7WrapperAssembler {
         input.use { stream -> destination.outputStream().use(stream::copyTo) }
     }
 
+    fun prepareDualAbiTemplate(originalApk: File, wrapperApk: File, outputApk: File): String {
+        val base = File(outputApk.parentFile, "dual-abi-unconfigured.apk")
+        val dexName = Regex("^classes([0-9]*)[.]dex$")
+        java.util.zip.ZipOutputStream(base.outputStream().buffered()).use { output ->
+            val copied = mutableSetOf<String>()
+            var nextDex = 1
+            fun copy(zip: ZipFile, entry: java.util.zip.ZipEntry, name: String) {
+                if (!copied.add(name)) throw IOException("Conflicting dual ABI APK entry: $name")
+                output.putNextEntry(java.util.zip.ZipEntry(name))
+                zip.getInputStream(entry).use { it.copyTo(output) }
+                output.closeEntry()
+            }
+            ZipFile(originalApk).use { original ->
+                val entries = original.entries().asSequence().filterNot { it.isDirectory }.toList()
+                if (entries.none { it.name.startsWith("lib/armeabi-v7a/") }) {
+                    throw IOException("Native fallback requires original ARMv7 libraries")
+                }
+                entries.forEach { entry ->
+                    val name = entry.name
+                    val abi = if (name.startsWith("lib/")) name.split('/').getOrNull(1) else null
+                    if (!name.startsWith("META-INF/", ignoreCase = true) &&
+                        (abi == null || abi in setOf("armeabi", "armeabi-v7a"))
+                    ) copy(original, entry, name)
+                    dexName.matchEntire(name)?.let { match ->
+                        nextDex = maxOf(nextDex, (match.groupValues[1].toIntOrNull() ?: 1) + 1)
+                    }
+                }
+            }
+            ZipFile(wrapperApk).use { wrapper ->
+                wrapper.entries().asSequence().filterNot { it.isDirectory }.forEach { entry ->
+                    when {
+                        dexName.matches(entry.name) -> copy(wrapper, entry, "classes${nextDex++}.dex")
+                        entry.name.startsWith("lib/arm64-v8a/") || entry.name.startsWith("assets/pv7/") ->
+                            copy(wrapper, entry, entry.name)
+                    }
+                }
+            }
+        }
+
+        val apk = ApkModule.loadApkFile(base)
+        try {
+            val manifest = apk.androidManifestBlock
+            val packageName = manifest.packageName
+            manifest.setMinSdkVersion(maxOf(manifest.minSdkVersion ?: 1, 23))
+            val native = manifest.mainActivity
+                ?: throw IOException("Original APK has no launcher activity")
+            val nativeName = manifest.mainActivityClassName
+                ?: throw IOException("Original APK has no launcher class")
+            val app = manifest.orCreateApplicationElement
+            val launcher = app.newElement("activity")
+            fun name(element: com.reandroid.arsc.chunk.xml.ResXmlElement, value: String) {
+                element.getOrCreateAndroidAttribute("name", android.R.attr.name).setValueAsString(value)
+            }
+            name(launcher, "app.projectv7.wrapper.AbiLaunchActivity")
+            launcher.getOrCreateAndroidAttribute("exported", android.R.attr.exported).setValueAsBoolean(true)
+            // Keep all other original intent filters and activities intact.
+            native.removeElementsIf { node ->
+                val filter = node as? com.reandroid.arsc.chunk.xml.ResXmlElement ?: return@removeElementsIf false
+                filter.listElements("category").any {
+                    AndroidManifestBlock.getAndroidNameValue(it as com.reandroid.arsc.chunk.xml.ResXmlElement) ==
+                        "android.intent.category.LAUNCHER"
+                }
+            }
+            val filter = launcher.newElement("intent-filter")
+            name(filter.newElement("action"), "android.intent.action.MAIN")
+            name(filter.newElement("category"), "android.intent.category.LAUNCHER")
+            val supervisor = app.newElement("activity")
+            name(supervisor, "app.projectv7.wrapper.MainActivity")
+            supervisor.getOrCreateAndroidAttribute("exported", android.R.attr.exported).setValueAsBoolean(false)
+            supervisor.getOrCreateAndroidAttribute("screenOrientation", android.R.attr.screenOrientation).apply {
+                setValueType(com.reandroid.arsc.value.ValueType.DEC)
+                setData(native.searchAttributeByName("screenOrientation")?.data
+                    ?: android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE)
+            }
+            val fullNativeName = when {
+                nativeName.startsWith(".") -> packageName + nativeName
+                '.' !in nativeName -> "$packageName.$nativeName"
+                else -> nativeName
+            }
+            for ((key, target) in mapOf("pv7.launch.arm32" to fullNativeName,
+                "pv7.launch.arm64" to "app.projectv7.wrapper.MainActivity")) {
+                val metadata = launcher.newElement("meta-data")
+                name(metadata, key)
+                metadata.getOrCreateAndroidAttribute("value", android.R.attr.value).setValueAsString(target)
+            }
+            // Added entries are written compressed. Let Android extract the chosen ABI.
+            app.getOrCreateAndroidAttribute("extractNativeLibs", android.R.attr.extractNativeLibs)
+                .setValueAsBoolean(true)
+            apk.refreshManifest()
+            apk.writeApk(outputApk)
+            return packageName
+        } finally {
+            runCatching { apk.close() }
+        }
+    }
+
     fun extractLegacyUnityGuest(inputApk: File, stagingRoot: File): Pv7GuestPayload {
         if (!inputApk.isFile) throw IOException("Input APK does not exist: " + inputApk)
 

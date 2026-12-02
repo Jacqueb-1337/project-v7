@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.morphe.manager.domain.pv7.Pv7AppTarget
+import app.morphe.manager.domain.pv7.isRuntimeBackend
 import app.morphe.manager.domain.pv7.Pv7GuestBackend
 import app.morphe.manager.domain.pv7.Pv7ModuleKind
 import app.morphe.manager.domain.pv7.Pv7ModuleBadge
@@ -66,7 +67,8 @@ internal fun Pv7CompatibilityDialog(
     onDismiss: () -> Unit
 ) {
     val shownModules = resolution.visibleModules.filter {
-        it.selected || it.badge != Pv7ModuleBadge.UNTESTED || it.manifest.kind == Pv7ModuleKind.GENERAL
+        it.selected || it.badge != Pv7ModuleBadge.UNTESTED || it.manifest.kind == Pv7ModuleKind.GENERAL ||
+            (resolution.profile == null && it.manifest.isRuntimeBackend)
     }
     val loader = Pv7CatalogLoader(LocalContext.current)
     val needsDownload = shownModules.filter { it.selected && !loader.isModuleDownloaded(it.manifest) }
@@ -101,7 +103,7 @@ internal fun Pv7CompatibilityDialog(
             AppDialogButtonRow(
                 primaryText = if (downloadingModules) "Downloading..." else if (needsDownload.isNotEmpty()) "Download & continue" else "Continue",
                 onPrimaryClick = onProceed,
-                primaryEnabled = !downloadingModules && Pv7GuestBackend.canProceed(target, resolution.selectedModuleIds) &&
+                primaryEnabled = !downloadingModules && Pv7GuestBackend.canProceed(target, resolution) &&
                     !missingOptions &&
                     resolution.selectedModuleIds.isNotEmpty() &&
                     (catalogIssues + resolution.issues).isEmpty(),
@@ -169,7 +171,7 @@ internal fun Pv7CompatibilityDialog(
                             Text("Cocos2d-x backend available. Select Cocos2d-x Compatibility to build an experimental wrapper. Other games may need additional JNI, native-library or graphics support.",
                                 style = MaterialTheme.typography.bodySmall)
                         }
-                        if (!Pv7GuestBackend.canBuild(target)) {
+                        if (resolution.profile == null && !resolution.visibleModules.any { it.selected && it.manifest.isRuntimeBackend }) {
                             Text(
                                 Pv7GuestBackend.explanation(target),
                                 style = MaterialTheme.typography.bodySmall,

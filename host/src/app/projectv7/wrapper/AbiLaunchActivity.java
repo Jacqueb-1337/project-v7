@@ -17,7 +17,7 @@ public final class AbiLaunchActivity extends Activity {
         try {
             ActivityInfo info = getPackageManager().getActivityInfo(
                     getComponentName(), PackageManager.GET_META_DATA);
-            String key = Process.is64Bit() ? "pv7.launch.arm64" : "pv7.launch.arm32";
+            String key = android.os.Build.VERSION.SDK_INT >= 23 && Process.is64Bit() ? "pv7.launch.arm64" : "pv7.launch.arm32";
             String target = info.metaData == null ? null : info.metaData.getString(key);
             if (target == null || target.equals(getClass().getName())) {
                 throw new IllegalStateException("No launch activity configured for this device");

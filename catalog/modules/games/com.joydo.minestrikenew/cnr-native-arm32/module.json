@@ -1,0 +1,28 @@
+{
+  "id": "cnr-native-arm32",
+  "name": "CNR Universal ARM APK (Experimental)",
+  "version": "0.1.0",
+  "kind": "game",
+  "description": "Keep CNR’s original Android activity and ARMv7 libraries for a native launch on 32-bit devices.",
+  "targets": {
+    "packageIds": [
+      "com.joydo.minestrikenew"
+    ],
+    "versions": [
+      "3.0.2",
+      "3.0.2-cnr1"
+    ],
+    "abis": [
+      "armeabi-v7a"
+    ],
+    "engines": [
+      "unity"
+    ]
+  },
+  "dependencies": [
+    "cnr-compat"
+  ],
+  "preserveNativeArm32": true,
+  "operations": [],
+  "payloadFiles": []
+}

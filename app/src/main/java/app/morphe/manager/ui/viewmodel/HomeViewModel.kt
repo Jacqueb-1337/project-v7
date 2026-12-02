@@ -36,6 +36,7 @@ import app.morphe.manager.domain.installer.RootInstaller
 import app.morphe.manager.domain.installer.UninstallCancelledException
 import app.morphe.manager.domain.manager.*
 import app.morphe.manager.domain.repository.*
+import app.morphe.manager.domain.pv7.isRuntimeBackend
 import app.morphe.manager.domain.pv7.Pv7GuestBackend
 import app.morphe.manager.domain.pv7.Pv7CatalogOrigin
 import app.morphe.manager.domain.pv7.Pv7CatalogRepository
@@ -2654,6 +2655,9 @@ class HomeViewModel(
 
         val explicit = if (isExplicit) {
             state.explicitModuleIds - moduleId
+        } else if (state.resolution.profile == null && row.manifest.isRuntimeBackend) {
+            val otherBackends = state.catalog.modules.filter { it.isRuntimeBackend }.map { it.id }.toSet()
+            (state.explicitModuleIds - otherBackends) + moduleId
         } else {
             state.explicitModuleIds + moduleId
         }
@@ -2679,7 +2683,7 @@ class HomeViewModel(
     fun confirmPv7Selection() {
         val state = pv7PendingRun ?: return
         if (state.downloadingModules) return
-        if (!Pv7GuestBackend.canProceed(state.target, state.resolution.selectedModuleIds)) {
+        if (!Pv7GuestBackend.canProceed(state.target, state.resolution)) {
             app.toast(Pv7GuestBackend.selectionExplanation(state.target))
             return
         }
