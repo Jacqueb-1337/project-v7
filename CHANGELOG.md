@@ -1,3 +1,13 @@
+# [1.47.0](https://github.com/Jacqueb-1337/project-v7/compare/v1.46.0...v1.47.0) (2026-12-02)
+
+### Minecraft PE Demo 0.2.1
+- Moved Minecraft PE Demo out of Experimental after Creative gameplay testing with ARMbat.
+- Fixed touch routing on Android guest screens such as Settings, routed Back to the active guest, and kept the tested graphics fixes in the ARMbat compatibility work.
+- Added the shared supervisor Configure screen and a setting for pausing when the game loses focus.
+- Added optional Remote LAN discovery for a host's VPN IPv4 address. The compatibility module is selected by default for this demo; Remote LAN discovery stays off until enabled. A complete remote player join has not been verified.
+
+Install the regular Project V7 Patcher APK and repatch the original Minecraft PE Demo APK to pick up the wrapper and module changes.
+
 # [1.46.0](https://github.com/Jacqueb-1337/project-v7/compare/v1.45.0...v1.46.0) (2026-11-26)
 
 
