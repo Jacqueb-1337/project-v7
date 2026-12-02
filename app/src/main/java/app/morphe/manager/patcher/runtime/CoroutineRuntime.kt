@@ -4,6 +4,7 @@ import android.content.Context
 import app.morphe.manager.patcher.Session
 import app.morphe.manager.patcher.logger.Logger
 import app.morphe.manager.patcher.patch.PatchBundle
+import app.morphe.patcher.patch.Patch
 import app.morphe.manager.patcher.patch.applyPatchOptions
 import app.morphe.manager.patcher.split.SplitApkPreparer
 import app.morphe.manager.patcher.worker.ProgressEventHandler
@@ -46,9 +47,12 @@ class CoroutineRuntime(private val context: Context) : Runtime(context) {
                     }
                 }
 
-            val patchList = selectedPatches.flatMap { (bundle, selected) ->
-                allPatches[bundle]?.filterKeys { it in selected }?.values
-                    ?: throw IllegalArgumentException("Patch bundle $bundle does not exist")
+            val patchList: List<Patch<*>> = buildList {
+                selectedPatches.forEach { (bundle, selected) ->
+                    val patches = allPatches[bundle]
+                        ?: throw IllegalArgumentException("Patch bundle $bundle does not exist")
+                    addAll(patches.filterKeys { it in selected }.values)
+                }
             }
 
             // Set all patch options

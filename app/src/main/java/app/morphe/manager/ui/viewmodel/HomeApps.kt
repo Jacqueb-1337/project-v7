@@ -459,12 +459,24 @@ class HomeApps(
         .flowOn(Dispatchers.IO)
         .stateIn(scope, SharingStarted.Eagerly, null)
 
+    /** A real empty result while the bundle database is still initializing and no cache exists. */
+    private fun emptyHomeAppState(prefs: HomePrefs) = HomeAppState(
+        visible = emptyList(),
+        hidden = emptyList(),
+        sortMode = prefs.sortMode,
+        categoryState = prefs.categoryState,
+        categoryViewMode = prefs.categoryViewMode,
+        showCategoryViewSwitcher = prefs.showCategoryViewSwitcher,
+        sourceGroups = emptyList()
+    )
+
     /** The home cards for [inputs], or the cached ones while the bundles load. */
     private suspend fun buildHomeAppState(inputs: HomeInputs): HomeAppState? {
         val (homeBundle, homePrefs, installedApps, updatesMap, trackedSnapshots) = inputs
         val (bundleState, supportedVersions, ignoredVersions, keptFrom) = homeBundle
         val ready = bundleState as? PatchBundleRepository.BundleState.Ready
             ?: return cachedHomeCards?.toState(installedApps, homePrefs)
+                ?: emptyHomeAppState(homePrefs)
 
         val pv7Apps = _pv7SupportedApps.value
 

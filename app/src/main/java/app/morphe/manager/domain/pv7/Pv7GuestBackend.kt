@@ -6,6 +6,9 @@ object Pv7GuestBackend {
     const val BEST_PARK_MODULE = "best-park-compat"
     const val UNITY56_MODULE = "unity-5.6-compat"
     const val COCOS_MODULE = "cocos2dx-compat"
+    const val ARMBAT_MODULE = "armbat-compat"
+    const val MINECRAFT_DEMO_PACKAGE = "com.mojang.minecraftpe.demo"
+    const val MINECRAFT_DEMO_VERSION = "0.2.1"
     const val BEST_PARK_ENGINE = "cocos2d-2.1rc0-x-2.1.2"
 
     fun isUnity(target: Pv7AppTarget): Boolean =
@@ -24,10 +27,18 @@ object Pv7GuestBackend {
     fun isCocos(target: Pv7AppTarget): Boolean =
         target.engine?.id == "cocos2dx" && target.abis.any { it == "armeabi" || it == "armeabi-v7a" }
 
-    fun canBuild(target: Pv7AppTarget): Boolean = isUnity(target) || isCocos(target)
+    fun isArmbat(target: Pv7AppTarget): Boolean =
+        target.packageId == MINECRAFT_DEMO_PACKAGE &&
+            target.versionName == MINECRAFT_DEMO_VERSION &&
+            target.engine?.id == "armbat" &&
+            target.abis.any { it == "armeabi" || it == "armeabi-v7a" }
+
+    fun canBuild(target: Pv7AppTarget): Boolean =
+        isUnity(target) || isCocos(target) || isArmbat(target)
 
     fun canProceed(target: Pv7AppTarget, selected: Set<String>): Boolean =
         canBuild(target) && (!isCocos(target) || COCOS_MODULE in selected) &&
+            (!isArmbat(target) || ARMBAT_MODULE in selected) &&
             (!isBestPark(target) || BEST_PARK_MODULE in selected) &&
             (target.engine?.version != "5.6.1f1" || UNITY56_MODULE in selected)
 
@@ -39,6 +50,7 @@ object Pv7GuestBackend {
 
     fun explanation(target: Pv7AppTarget): String = when (target.engine?.id) {
         "cocos2dx" -> "Cocos2d-x requires a detected ARM32 guest library (armeabi or armeabi-v7a)."
+        "armbat" -> "Minecraft PE requires the ARMbat compatibility runtime."
         "unity" -> if (isExperimentalUnity56(target)) {
             "Experimental Unity 5.6 guest: the dedicated runtime has been exercised only with Guns and Spurs 1.3.3."
         } else "This Unity build does not match the legacy ARMv7 Unity 4.6 Mono runtime."

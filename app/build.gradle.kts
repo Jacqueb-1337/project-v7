@@ -181,7 +181,10 @@ android {
 
         buildConfigField("String[]", "TRANSLATIONS", translationTags)
 
-        vectorDrawables.useSupportLibrary = true
+
+        // Phone builds only need ARM. Use -Ppv7Universal to retain armeabi-v7a too.
+        val pv7Abis = if (project.hasProperty("pv7Universal")) setOf("arm64-v8a", "armeabi-v7a") else setOf("arm64-v8a")
+        ndk { abiFilters += pv7Abis }
     }
 
     buildTypes {

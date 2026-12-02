@@ -1,1 +1,26 @@
-{"abis":["armeabi-v7a"],"blacklist":[],"engineVersions":["5.6.1f1"],"engines":["unity"],"id":"gunsandspurs-1.3.3","maintainer":"Project V7","notes":"Playable with audio. Camera multitouch and horse race issues remain.","packageId":"com.sakis25games.gunsandspurs","recommendedModules":["core-compat","unity-5.6-compat","gunsandspurs-compat"],"tested":true,"versions":["1.3.3"],"playable":true}
+{
+  "abis": [
+    "armeabi-v7a"
+  ],
+  "blacklist": [],
+  "engineVersions": [
+    "5.6.1f1"
+  ],
+  "engines": [
+    "unity"
+  ],
+  "id": "gunsandspurs-1.3.3-untested",
+  "maintainer": "hozin-king (fork, untested draft)",
+  "notes": "Playable on OnePlus 12R with Stage 25 audio. Full compatibility unconfirmed; camera and horse race issues reported.",
+  "packageId": "com.sakis25games.gunsandspurs",
+  "recommendedModules": [
+    "core-compat",
+    "unity-5.6-compat",
+    "gunsandspurs-compat"
+  ],
+  "tested": false,
+  "versions": [
+    "1.3.3"
+  ],
+  "playable": true
+}

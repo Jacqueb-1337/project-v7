@@ -1,7 +1,22 @@
-{
-  "abis":["armeabi-v7a"],"blacklist":[],"engines":["armbat"],
-  "id":"minecraftpe-demo-0.2.1-untested","maintainer":"Project V7",
-  "notes":"Experimental Minecraft PE Demo target. Requires the ARMbat runtime payload and guest Activity/JNI shim before it can be built.",
-  "packageId":"com.mojang.minecraftpe.demo","recommendedModules":["core-compat","armbat-compat"],
-  "tested":false,"versions":["0.2.1"],"playable":true
+﻿{
+  "abis": [
+    "armeabi-v7a"
+  ],
+  "blacklist": [],
+  "engines": [
+    "armbat"
+  ],
+  "id": "minecraftpe-demo-0.2.1-untested",
+  "maintainer": "Project V7",
+  "notes": "Experimental Minecraft PE Demo target. Requires the ARMbat runtime payload and guest Activity/JNI shim before it can be built.",
+  "packageId": "com.mojang.minecraftpe.demo",
+  "recommendedModules": [
+    "core-compat",
+    "armbat-compat"
+  ],
+  "tested": false,
+  "versions": [
+    "0.2.1"
+  ],
+  "playable": false
 }

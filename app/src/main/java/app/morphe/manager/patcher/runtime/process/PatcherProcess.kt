@@ -13,6 +13,7 @@ import app.morphe.manager.patcher.Session
 import app.morphe.manager.patcher.logger.LogLevel
 import app.morphe.manager.patcher.logger.Logger
 import app.morphe.manager.patcher.patch.PatchBundle
+import app.morphe.patcher.patch.Patch
 import app.morphe.manager.patcher.patch.applyPatchOptions
 import app.morphe.manager.patcher.runtime.ProcessRuntime
 import app.morphe.manager.patcher.runtime.ResourceMonitor
@@ -70,12 +71,12 @@ class PatcherProcess(private val context: Context) : IPatcherProcess.Stub() {
             events.heapLimit(heapLimitMb)
 
             val allPatches = PatchBundle.Loader.patches(parameters.configurations.map { it.bundle }, parameters.packageName)
-            val patchList = parameters.configurations.flatMap { config ->
-                val bundlePatches = allPatches[config.bundle] ?: return@flatMap emptyList()
-
-                bundlePatches.applyPatchOptions(config.options, logger)
-
-                bundlePatches.filterKeys { it in config.patches }.values
+            val patchList: List<Patch<*>> = buildList {
+                parameters.configurations.forEach { config ->
+                    val bundlePatches = allPatches[config.bundle] ?: return@forEach
+                    bundlePatches.applyPatchOptions(config.options, logger)
+                    addAll(bundlePatches.filterKeys { it in config.patches }.values)
+                }
             }
 
             events.progress(null, State.COMPLETED.name, null) // Loading patches

@@ -45,7 +45,6 @@ class Session(
         PatcherConfig(
             apkFile = input,
             temporaryFilesPath = tempDir,
-            frameworkFileDirectory = frameworkDir,
             // The patcher drops every other ABI while it writes the output, sparing a second pass over it
             keepArchitectures = if (stripUnusedNativeLibs) NativeLibs.keptArchitectures(input) else emptySet(),
             fileWorkspacePath = fileWorkspace

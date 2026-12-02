@@ -73,7 +73,7 @@ fun Map<String, Patch<*>>.applyPatchOptions(
             "Option \"$key\" of the \"$patchName\" patch does not accept \"$value\" as ${option.type}"
         )
 
-        patch.options[key] = coerced
+        patch.options.set(key, coerced)
     }
 }
 

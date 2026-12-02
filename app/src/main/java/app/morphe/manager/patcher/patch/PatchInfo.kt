@@ -85,17 +85,10 @@ data class PatchInfo(
                         .takeIf { it.isNotEmpty() },
                 )
             }
-            ?.toImmutableList()
-            // Fallback to legacy API if new compatibility is not available
-            ?: patch.compatiblePackages?.map { (pkgName, versions) ->
-                CompatiblePackage(
-                    packageName = pkgName,
-                    versions = versions?.toImmutableSet()
-                )
-            }?.toImmutableList(),
+            ?.toImmutableList(),
         options = patch.options.map { (_, option) -> Option(option) }.ifEmpty { null }?.toImmutableList(),
         availabilityResolver = patch.availability,
-        category = patch.category?.takeIf { it.isNotBlank() }
+        category = patch.category
     )
 
     /**

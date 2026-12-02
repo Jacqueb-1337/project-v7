@@ -112,6 +112,7 @@ public final class MainActivity extends Activity {
     private float touchLogicalHeight;
     private final Properties hostProperties = new Properties();
     private boolean cocosBackend;
+    private boolean moduleBackend;
     private volatile String cocosStage = "Preparing Cocos guest";
     private void setEngineRunning(boolean running) {
         if (cocosBackend) { if (!running) CocosGuestRuntime.stop(); }
@@ -999,6 +1000,24 @@ public final class MainActivity extends Activity {
         HostKeyboard.attach(this);
         configureHostOptions();
         cocosBackend = "cocos2dx".equals(hostProperties.getProperty("guest.engine"));
+        moduleBackend = !"".equals(hostProperties.getProperty("pv7.backend", ""))
+                && !cocosBackend
+                && !"unity".equals(hostProperties.getProperty("guest.engine"));
+        if (moduleBackend) {
+            final String guestPackage = hostProperties.getProperty("guest.package", getPackageName());
+            boolean launched = Pv7BackendDispatcher.launch(
+                    this,
+                    guestPackage,
+                    new String[]{"assets/classes2.dex", "assets/guestplatform.dex"},
+                    new String[]{"lib/arm64-v8a/libarmbat_jni.so", "lib/arm64-v8a/libguestsdk.so"},
+                    new kotlin.jvm.functions.Function1<Object, kotlin.Unit>() {
+                        @Override public kotlin.Unit invoke(Object value) {
+                            Log.i("PV7HOST", "Module backend stage: " + value);
+                            return kotlin.Unit.INSTANCE;
+                        }
+                    });
+            if (!launched) throw new IllegalStateException("Module backend could not start");
+        }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         File guestSharedDir = new File(getFilesDir(), "GuestSharedStorage");
         if (!guestSharedDir.exists() && !guestSharedDir.mkdirs()) {

@@ -194,7 +194,8 @@ class Pv7WrapperAssembler {
                     if (asset.isDirectory) addDirectory(module, asset, apkPath)
                     else if (asset.isFile) replaceFile(module, asset, apkPath)
                 }
-            overlayModulePayloads(module, assets, selectedModules, guestPayload.root)
+            overlayModulePayloads(module, assets, selectedModules, guestPayload.root, config)
+            applyModuleBackendDescriptors(module, selectedModules, guestPayload.root, config)
 
             applyGenericGuestStoragePaths(module, config.guestPackageName?.takeIf { it.isNotBlank() } ?: config.packageName, guestPayload.root, config.versionCode)
             if (guestPayload is Pv7CocosGuestPayload) {
@@ -231,6 +232,58 @@ class Pv7WrapperAssembler {
 
     private fun modulesContainBestPark(modules: List<Pv7ModuleManifest>) =
         modules.any { it.id == Pv7GuestBackend.BEST_PARK_MODULE }
+
+    /**
+     * Backend launch metadata is supplied by catalog modules. The core
+     * assembler only merges declared properties and validates declared
+     * payload paths, so adding a backend does not require a new core switch.
+     */
+    private fun applyModuleBackendDescriptors(
+        apk: ApkModule,
+        modules: List<Pv7ModuleManifest>,
+        scratchRoot: File,
+        config: Pv7WrapperConfig
+    ) {
+        val descriptors = modules.mapNotNull { it.backend }
+        if (descriptors.isEmpty()) return
+
+        val existing = apk.getInputSource("assets/pv7/host.properties")
+            ?.openStream()?.bufferedReader()?.use { it.readText() }.orEmpty()
+        val props = java.util.Properties()
+        props.load(existing.reader())
+
+        descriptors.forEach { descriptor ->
+            if (descriptor.id.isBlank()) {
+                throw IOException("Backend descriptor is missing an id")
+            }
+            props.setProperty("pv7.backend", descriptor.id)
+            props.setProperty("pv7.backend.launchMode", descriptor.launchMode)
+            if (props.getProperty("guest.package").isNullOrBlank()) {
+                props.setProperty("guest.package", config.guestPackageName ?: config.packageName)
+            }
+            config.versionCode?.takeIf { it > 0 }?.let {
+                props.setProperty("guest.versionCode", it.toString())
+            }
+            descriptor.hostProperties.forEach { (key, value) ->
+                if (key.isNotBlank()) props.setProperty(key, value)
+            }
+            descriptor.nativeLibraries.forEach { relative ->
+                if (apk.getInputSource(relative) == null) {
+                    throw IOException("Backend payload was not overlaid: $relative")
+                }
+            }
+            descriptor.dexAssets.forEach { relative ->
+                if (apk.getInputSource(relative) == null) {
+                    throw IOException("Backend DEX payload was not overlaid: $relative")
+                }
+            }
+        }
+
+        val output = File(scratchRoot, "generated/backend-host.properties")
+        output.parentFile?.mkdirs()
+        output.writer(Charsets.UTF_8).use { props.store(it, null) }
+        replaceFile(apk, output, "assets/pv7/host.properties")
+    }
 
     private fun validateCocosPayload(payload: Pv7CocosGuestPayload, config: Pv7WrapperConfig,
                                         modules: List<Pv7ModuleManifest>) {
@@ -431,7 +484,8 @@ class Pv7WrapperAssembler {
         apk: ApkModule,
         assets: AssetManager,
         selectedModules: List<Pv7ModuleManifest>,
-        scratchRoot: File
+        scratchRoot: File,
+        config: Pv7WrapperConfig
     ) {
         val compatLayers = mutableListOf<String>()
         val ordered = selectedModules.sortedWith(
@@ -488,7 +542,8 @@ class Pv7WrapperAssembler {
                     assets = assets,
                     assetPath = payloadRoot + "/" + child,
                     apkPath = child,
-                    scratchRoot = moduleScratch
+                    scratchRoot = moduleScratch,
+                    config = config
                 )
             }
         }
@@ -532,7 +587,8 @@ class Pv7WrapperAssembler {
         assets: AssetManager,
         assetPath: String,
         apkPath: String,
-        scratchRoot: File
+        scratchRoot: File,
+        config: Pv7WrapperConfig
     ) {
         val children = assets.list(assetPath).orEmpty()
         if (children.isNotEmpty()) {
@@ -542,7 +598,8 @@ class Pv7WrapperAssembler {
                     assets = assets,
                     assetPath = assetPath + "/" + child,
                     apkPath = apkPath.trimEnd('/') + "/" + child,
-                    scratchRoot = scratchRoot
+                    scratchRoot = scratchRoot,
+                    config = config
                 )
             }
             return
