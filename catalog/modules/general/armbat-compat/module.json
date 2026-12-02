@@ -35,6 +35,7 @@
       "assets/classes2.dex"
     ],
     "hostProperties": {
+      "pv7.backend.launcherClass": "dev.armbat.GuestLauncher",
       "guest.engine": "armbat",
       "guest.backend": "armbat"
     }
