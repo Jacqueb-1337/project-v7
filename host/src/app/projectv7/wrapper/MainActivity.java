@@ -1364,6 +1364,23 @@ public final class MainActivity extends Activity {
         super.onPause();
     }
 
+    private Object invokeModuleHook(String property) {
+        String methodName = hostProperties.getProperty(property);
+        if (moduleLauncher == null || methodName == null || methodName.trim().isEmpty()) return null;
+        try {
+            return moduleLauncher.getClass().getMethod(methodName).invoke(moduleLauncher);
+        } catch (ReflectiveOperationException failure) {
+            Log.w("PV7HOST", "Backend hook failed: " + methodName, failure);
+            return null;
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (moduleBackend && Boolean.TRUE.equals(invokeModuleHook("pv7.backend.backMethod"))) return;
+        super.onBackPressed();
+    }
+
     @Override
     protected void onDestroy() {
         activityResumed = false;
@@ -1374,7 +1391,10 @@ public final class MainActivity extends Activity {
         if(performanceOverlay!=null)performanceOverlay.close();
         clearSupervisorNotification();
         restartWhenStopped = false;
-        if (!moduleBackend) setEngineRunning(false);
+        if (moduleBackend) {
+            invokeModuleHook("pv7.backend.destroyMethod");
+            moduleLauncher = null;
+        } else setEngineRunning(false);
         super.onDestroy();
     }
 

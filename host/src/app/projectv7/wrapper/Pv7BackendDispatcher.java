@@ -16,20 +16,9 @@ public final class Pv7BackendDispatcher {
 
     public static boolean launch(MainActivity host, Properties properties) {
         try {
-            File root = new File(host.getFilesDir(), "pv7-backends");
-            File dexDir = new File(root, "dex");
-            File libDir = new File(host.getApplicationInfo().nativeLibraryDir);
-            List<String> dexPaths = new ArrayList<>();
-            for (String entry : properties.getProperty("pv7.backend.dexAssets").split(",")) {
-                File dex = new File(dexDir, new File(entry).getName());
-                copyAsset(host, entry.substring("assets/".length()), dex, true);
-                dexPaths.add(dex.getAbsolutePath());
-            }
-            File guest = new File(root, "original.apk");
-            copyAsset(host, "guest/original.apk", guest, false);
-            DexClassLoader loader = new DexClassLoader(
-                    String.join(File.pathSeparator, dexPaths), null,
-                    libDir.getAbsolutePath(), host.getClassLoader());
+            DexClassLoader loader = getBackendLoader(host, properties);
+            File guest = new File(host.getFilesDir(), "pv7-backends/original.apk");
+
             Class<?> callbackType = loader.loadClass("kotlin.jvm.functions.Function1");
             Object unit = loader.loadClass("kotlin.Unit").getField("INSTANCE").get(null);
             Object callback = Proxy.newProxyInstance(loader, new Class<?>[]{callbackType},
@@ -65,6 +54,24 @@ public final class Pv7BackendDispatcher {
             android.util.Log.e("PV7HOST", "Module backend launch failed", failure);
             return false;
         }
+    }
+
+    private static DexClassLoader processLoader;
+
+    private static synchronized DexClassLoader getBackendLoader(
+            MainActivity host, Properties properties) throws Exception {
+        if (processLoader != null) return processLoader;
+        File dexDir = new File(host.getFilesDir(), "pv7-backends/dex");
+        List<String> paths = new ArrayList<>();
+        for (String entry : properties.getProperty("pv7.backend.dexAssets").split(",")) {
+            File dex = new File(dexDir, new File(entry).getName());
+            copyAsset(host, entry.substring("assets/".length()), dex, true);
+            paths.add(dex.getAbsolutePath());
+        }
+        copyAsset(host, "guest/original.apk", new File(dexDir.getParentFile(), "original.apk"), false);
+        processLoader = new DexClassLoader(String.join(File.pathSeparator, paths), null,
+                host.getApplicationInfo().nativeLibraryDir, host.getClassLoader());
+        return processLoader;
     }
 
     private static void copyAsset(Context context, String asset, File target, boolean readOnly) throws Exception {

@@ -1,7 +1,7 @@
 {
   "id": "armbat-compat",
   "name": "ARMbat Compatibility",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "kind": "general",
   "category": "Engine compatibility",
   "description": "Experimental ARM32 guest runtime for Project V7.",
@@ -48,7 +48,9 @@
       "pv7.backend.launcherClass": "dev.armbat.GuestLauncher",
       "guest.engine": "armbat",
       "guest.backend": "armbat",
-      "pv7.backend.inputAdapterClass": "app.projectv7.modules.armbat.ArmbatInputAdapter"
+      "pv7.backend.inputAdapterClass": "app.projectv7.modules.armbat.ArmbatInputAdapter",
+      "pv7.backend.backMethod": "pressBack",
+      "pv7.backend.destroyMethod": "destroy"
     }
   }
 }
