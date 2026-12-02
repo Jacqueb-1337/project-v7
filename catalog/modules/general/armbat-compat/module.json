@@ -1,7 +1,7 @@
 {
   "id": "armbat-compat",
   "name": "ARMbat Compatibility",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "kind": "general",
   "category": "Engine compatibility",
   "description": "Experimental ARM32 guest runtime for Project V7.",
@@ -39,7 +39,6 @@
       "lib/arm64-v8a/libguestsdk.so"
     ],
     "dexAssets": [
-      "assets/guestplatform.dex",
       "assets/classes2.dex",
       "assets/armbat-dependencies.dex"
     ],
