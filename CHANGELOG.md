@@ -1,3 +1,10 @@
+# [1.48.0](https://github.com/Jacqueb-1337/project-v7/compare/v1.47.0...v1.48.0) (2026-12-02)
+
+- **Backend picker:** Apps without a matching compatibility profile can use any available backend. A detected backend is listed first and selected automatically.
+- **ARMbat Compatibility 0.3.6:** Rebuilds missing guest native-library stubs on demand. This targets the startup failure seen with regular Minecraft PE and applies to other ARMbat guests as well.
+- **Cops N Robbers:** Added the opt-in, experimental **CNR Universal ARM APK** module. It packages the original ARMv7 launch path alongside the ARM64 PV7 supervisor. Native launch on 32-bit hardware has not yet been verified.
+- **Catalog:** Ships the latest Unity and Cocos backend metadata, promotes Guns & Spurs out of Experimental, and fills missing game icons.
+
 # [1.47.0](https://github.com/Jacqueb-1337/project-v7/compare/v1.46.0...v1.47.0) (2026-12-02)
 
 ### Minecraft PE Demo 0.2.1

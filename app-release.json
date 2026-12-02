@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-02T20:22:18",
-  "description": "### Minecraft PE Demo 0.2.1\n- Moved Minecraft PE Demo out of Experimental after Creative gameplay testing with ARMbat.\n- Fixed touch routing on Android guest screens such as Settings, routed Back to the active guest, and kept the tested graphics fixes in the ARMbat compatibility work.\n- Added the shared supervisor Configure screen and a setting for pausing when the game loses focus.\n- Added optional Remote LAN discovery for a host's VPN IPv4 address. The compatibility module is selected by default for this demo; Remote LAN discovery stays off until enabled. A complete remote player join has not been verified.\n\nInstall the regular Project V7 Patcher APK and repatch the original Minecraft PE Demo APK to pick up the wrapper and module changes.",
-  "download_url": "https://github.com/Jacqueb-1337/project-v7/releases/download/v1.47.0/project-v7-patcher-1.47.0.apk",
-  "signature_download_url": "https://github.com/Jacqueb-1337/project-v7/releases/download/v1.47.0/project-v7-patcher-1.47.0.apk.asc",
-  "version": "1.47.0"
+  "created_at": "2026-12-02T21:28:56",
+  "description": "- **Backend picker:** Apps without a matching compatibility profile can use any available backend. A detected backend is listed first and selected automatically.\n- **ARMbat Compatibility 0.3.6:** Rebuilds missing guest native-library stubs on demand. This targets the startup failure seen with regular Minecraft PE and applies to other ARMbat guests as well.\n- **Cops N Robbers:** Added the opt-in, experimental **CNR Universal ARM APK** module. It packages the original ARMv7 launch path alongside the ARM64 PV7 supervisor. Native launch on 32-bit hardware has not yet been verified.\n- **Catalog:** Ships the latest Unity and Cocos backend metadata, promotes Guns & Spurs out of Experimental, and fills missing game icons.",
+  "download_url": "https://github.com/Jacqueb-1337/project-v7/releases/download/v1.48.0/project-v7-patcher-1.48.0.apk",
+  "signature_download_url": "https://github.com/Jacqueb-1337/project-v7/releases/download/v1.48.0/project-v7-patcher-1.48.0.apk.asc",
+  "version": "1.48.0"
 }
