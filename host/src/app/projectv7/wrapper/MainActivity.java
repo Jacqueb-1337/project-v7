@@ -113,32 +113,123 @@ public final class MainActivity extends Activity {
     private final Properties hostProperties = new Properties();
     private boolean cocosBackend;
     private boolean moduleBackend;
+    private Object moduleLauncher;
+    private boolean modulePaused;
+    private static final String PAUSE_ON_FOCUS_LOSS = "pause_on_focus_loss";
+
+    void setModuleLauncher(Object launcher) {
+        moduleLauncher = launcher;
+    }
+
+    private boolean pauseOnFocusLoss() {
+        return getPreferencesStore().getBoolean(PAUSE_ON_FOCUS_LOSS, true);
+    }
+
+    private void updateModuleFocus() {
+        if (moduleLauncher == null || !moduleContentAttached) return;
+        boolean paused = pauseOnFocusLoss() && (!activityResumed || !hasWindowFocus());
+        if (modulePaused == paused) return;
+        String method = paused ? "pause" : "resume";
+        try {
+            moduleLauncher.getClass().getMethod(method).invoke(moduleLauncher);
+            modulePaused = paused;
+        } catch (ReflectiveOperationException failure) {
+            Log.w("PV7HOST", "Backend lifecycle call failed: " + method, failure);
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (moduleBackend) updateModuleFocus();
+        else if (baselineRunning) setGuestBackgrounded(
+                storageRecoveryActive || surfaceNeedsRebind ||
+                (pauseOnFocusLoss() && (!focused || !activityResumed)));
+    }
+
+    private Switch pauseOnFocusControl() {
+        Switch toggle = new Switch(this);
+        toggle.setText("Pause when game loses focus");
+        toggle.setChecked(pauseOnFocusLoss());
+        toggle.setOnCheckedChangeListener((button, checked) -> {
+            getPreferencesStore().edit().putBoolean(PAUSE_ON_FOCUS_LOSS, checked).apply();
+            if (moduleBackend) updateModuleFocus();
+        });
+        return toggle;
+    }
+
+    private void showModuleSettings() {
+        LinearLayout form = new LinearLayout(this);
+        form.setPadding(dp(24), dp(12), dp(24), dp(12));
+        form.addView(pauseOnFocusControl());
+        new AlertDialog.Builder(this).setTitle("PV7 supervisor")
+                .setView(form).setPositiveButton("Done", null).show();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (moduleBackend && intent.getBooleanExtra("pv7.configure", false)) showModuleSettings();
+    }
+
     private ClassLoader moduleClassLoader;
     private TextView moduleStatus;
+    private LinearLayout moduleSplash;
+    private ProgressBar moduleSpinner;
+    private boolean moduleContentAttached;
+
+    @Override
+    public void onContentChanged() {
+        super.onContentChanged();
+        if (!moduleBackend || moduleStatus == null) return;
+        android.view.ViewGroup content = findViewById(android.R.id.content);
+        if (content != null && content.getChildCount() > 0) {
+            moduleContentAttached = true;
+            supervisor.post(this::updateModuleFocus);
+            supervisor.removeCallbacks(moduleStartupTimeout);
+            moduleSplash.setVisibility(View.GONE);
+        }
+    }
     private final Runnable moduleStartupTimeout = () -> onModuleStage("STARTUP TIMEOUT");
 
     void onModuleStage(String stage) {
         runOnUiThread(() -> {
-            if (isDestroyed() || isFinishing() || moduleStatus == null) return;
+            if (isDestroyed() || isFinishing() || moduleStatus == null || moduleContentAttached) return;
             if ("READY".equals(stage)) {
                 supervisor.removeCallbacks(moduleStartupTimeout);
-                moduleStatus.setVisibility(View.GONE);
+                moduleSplash.setVisibility(View.GONE);
             } else {
                 moduleStatus.setText(stage == null
                         ? "PV7 supervisor: backend startup failed"
                         : "PV7 supervisor: " + stage);
-                moduleStatus.setVisibility(View.VISIBLE);
+                moduleSplash.setVisibility(View.VISIBLE);
+                moduleSpinner.setVisibility(stage == null || "STARTUP TIMEOUT".equals(stage) ? View.GONE : View.VISIBLE);
             }
         });
     }
 
     private void showModuleStartup() {
+        moduleSplash = new LinearLayout(this);
+        moduleSplash.setOrientation(LinearLayout.VERTICAL);
+        moduleSplash.setGravity(Gravity.CENTER);
+        moduleSplash.setPadding(dp(24), dp(16), dp(24), dp(16));
+        moduleSplash.setBackgroundColor(0xff000000);
+        moduleSplash.addView(createSplashLogo(), new LinearLayout.LayoutParams(dp(220), 0, 1f));
         moduleStatus = new TextView(this);
-        moduleStatus.setTextColor(0xffffffff);
-        moduleStatus.setBackgroundColor(0xde101010);
-        moduleStatus.setPadding(dp(16), dp(10), dp(16), dp(10));
-        ((android.view.ViewGroup) getWindow().getDecorView()).addView(moduleStatus,
-                new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+        moduleStatus.setTextColor(0xffeeeeee);
+        moduleStatus.setTextSize(16);
+        moduleStatus.setGravity(Gravity.CENTER);
+        moduleSplash.addView(moduleStatus);
+        moduleSpinner = new ProgressBar(this);
+        LinearLayout.LayoutParams spinnerParams = new LinearLayout.LayoutParams(dp(26), dp(26));
+        spinnerParams.topMargin = dp(12);
+        moduleSplash.addView(moduleSpinner, spinnerParams);
+        Button configure = new Button(this);
+        configure.setText("Configure");
+        configure.setOnClickListener(v -> showModuleSettings());
+        moduleSplash.addView(configure);
+        ((android.view.ViewGroup) getWindow().getDecorView()).addView(moduleSplash,
+                new FrameLayout.LayoutParams(-1, -1));
         onModuleStage("Starting guest");
         supervisor.postDelayed(moduleStartupTimeout, 30000);
     }
@@ -284,6 +375,17 @@ public final class MainActivity extends Activity {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
+    private ImageView createSplashLogo() {
+        ImageView logo = new ImageView(this);
+        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        try (InputStream input = getAssets().open("pv7/splash-logo.png")) {
+            logo.setImageBitmap(BitmapFactory.decodeStream(input));
+        } catch (Exception missingLogo) {
+            Log.w("PV7HOST", "PV7 splash logo unavailable", missingLogo);
+        }
+        return logo;
+    }
+
     private void buildGuestOverlay() {
         rootLayout = new FrameLayout(this);
         if (cocosBackend) {
@@ -308,13 +410,7 @@ public final class MainActivity extends Activity {
         guestOverlay.setBackgroundColor(0xff000000);
         guestOverlay.setClickable(true);
         guestOverlay.setPadding(dp(24), dp(16), dp(24), dp(16));
-        splashLogo = new ImageView(this);
-        splashLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        try (InputStream input = getAssets().open("pv7/splash-logo.png")) {
-            splashLogo.setImageBitmap(BitmapFactory.decodeStream(input));
-        } catch (Exception missingLogo) {
-            Log.w("PV7HOST", "PV7 splash logo unavailable", missingLogo);
-        }
+        splashLogo = createSplashLogo();
         guestOverlay.addView(splashLogo, new LinearLayout.LayoutParams(dp(220), 0, 1f));
         guestStatus = new TextView(this);
         guestStatus.setTextColor(0xffeeeeee);
@@ -502,6 +598,12 @@ public final class MainActivity extends Activity {
                 .setContentText(paused ? "PV7 guest paused · tap to resume" : "PV7 supervisor active")
                 .setContentIntent(tap).setOngoing(true).setOnlyAlertOnce(true)
                 .setShowWhen(false).setPriority(Notification.PRIORITY_LOW);
+            if (moduleBackend) {
+                Intent configure = new Intent(open).putExtra("pv7.configure", true);
+                PendingIntent settings = PendingIntent.getActivity(this, SUPERVISOR_NOTIFICATION_ID + 10,
+                        configure, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                builder.addAction(android.R.drawable.ic_menu_preferences, "Configure", settings);
+            }
             manager.notify(SUPERVISOR_NOTIFICATION_ID, builder.build());
         } catch (RuntimeException unavailable) {
             Log.w("PV7HOST", "Supervisor notification unavailable", unavailable);
@@ -599,6 +701,7 @@ public final class MainActivity extends Activity {
         TextView help = new TextView(this);
         help.setText("Default preserves the selected module's behavior. Overrides are saved for this game and applied before the guest starts.");
         form.addView(help);
+        form.addView(pauseOnFocusControl());
         Spinner[] controls = new Spinner[FLAG_KEYS.length];
         SharedPreferences prefs = getPreferencesStore();
         for (int i = 0; i < FLAG_KEYS.length; i++) {
@@ -1185,7 +1288,7 @@ public final class MainActivity extends Activity {
         Log.i("PV7HOST", "PV7LIFE onResume running=" + baselineRunning);
         activityResumed = true;
         updateSupervisorNotification(false);
-        if (moduleBackend) return;
+        if (moduleBackend) { updateModuleFocus(); return; }
         setGuestBackgrounded(storageRecoveryActive||surfaceNeedsRebind);
         lastGuestProgress = SystemClock.elapsedRealtime();
         supervisor.removeCallbacks(guestWatchdog);
@@ -1205,7 +1308,8 @@ public final class MainActivity extends Activity {
         activityResumed = false;
         cancelCompatibilityDecision();
         if (!isFinishing()) updateSupervisorNotification(true);
-        if (!moduleBackend) setGuestBackgrounded(true);
+        if (moduleBackend) updateModuleFocus();
+        else if (pauseOnFocusLoss()) setGuestBackgrounded(true);
         supervisor.removeCallbacks(guestWatchdog);
         if(performanceOverlay!=null)performanceOverlay.stop();
         // Do not tear the translated Unity runtime down merely because another

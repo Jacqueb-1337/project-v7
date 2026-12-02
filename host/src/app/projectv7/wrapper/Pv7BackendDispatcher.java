@@ -52,6 +52,7 @@ public final class Pv7BackendDispatcher {
             Class<?> launcherClass = loader.loadClass(launcherName);
             host.setModuleClassLoader(loader);
             Object launcher = launcherClass.getConstructor(Activity.class).newInstance(host);
+            host.setModuleLauncher(launcher);
             launcherClass.getMethod("launch", String.class, callbackType)
                     .invoke(launcher, guest.getAbsolutePath(), callback);
             return true;
