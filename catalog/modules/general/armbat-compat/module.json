@@ -1,15 +1,22 @@
 {
   "id": "armbat-compat",
-  "name": "ARMbat / Minecraft PE Compatibility",
-  "version": "0.3.0",
+  "name": "ARMbat Compatibility",
+  "version": "0.3.1",
   "kind": "general",
   "category": "Engine compatibility",
-  "description": "Experimental ARM32 Minecraft PE runtime migrated from the working ARMbat test APK.",
+  "description": "Experimental ARM32 guest runtime for Project V7.",
   "targets": {
-    "abis": ["armeabi", "armeabi-v7a"],
-    "engines": ["armbat"]
+    "abis": [
+      "armeabi",
+      "armeabi-v7a"
+    ],
+    "engines": [
+      "armbat"
+    ]
   },
-  "dependencies": ["core-compat"],
+  "dependencies": [
+    "core-compat"
+  ],
   "suggestedWhenMatched": true,
   "operations": [
     {
@@ -21,7 +28,8 @@
     "lib/arm64-v8a/libarmbat_jni.so",
     "lib/arm64-v8a/libguestsdk.so",
     "assets/guestplatform.dex",
-    "assets/classes2.dex"
+    "assets/classes2.dex",
+    "assets/armbat-dependencies.dex"
   ],
   "backend": {
     "id": "armbat",
@@ -32,7 +40,8 @@
     ],
     "dexAssets": [
       "assets/guestplatform.dex",
-      "assets/classes2.dex"
+      "assets/classes2.dex",
+      "assets/armbat-dependencies.dex"
     ],
     "hostProperties": {
       "pv7.backend.launcherClass": "dev.armbat.GuestLauncher",

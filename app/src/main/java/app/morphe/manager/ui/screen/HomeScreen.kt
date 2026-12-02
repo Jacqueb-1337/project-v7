@@ -121,7 +121,7 @@ fun HomeScreen(
     val homeAppCategoryViewMode = homeAppState?.categoryViewMode ?: HomeAppCategoryViewMode.ALL_APPS
     val showCategoryViewSwitcher = homeAppState?.showCategoryViewSwitcher == true
     val homeAppSourceGroups = homeAppState?.sourceGroups ?: emptyList()
-    val bundlePipelineLoading = homeAppState == null && homeViewModel.installedAppsLoading
+    val bundlePipelineLoading = homeAppState == null
     val showOtherAppsButton by homeViewModel.apps.showOtherAppsButton.collectAsStateWithLifecycle()
     val showSearchButton by homeViewModel.apps.showSearchButton.collectAsStateWithLifecycle()
     val batchRun by homeViewModel.batchRun.collectAsStateWithLifecycle()
@@ -347,7 +347,7 @@ fun HomeScreen(
                 apps = HomeAppListUi(
                     visible = homeAppItems,
                     hidden = hiddenAppItems,
-                    installedAppsLoading = bundlePipelineLoading || homeViewModel.installedAppsLoading,
+                    installedAppsLoading = bundlePipelineLoading,
                     showGestureHint = showGestureHint,
                     sortMode = homeAppSortMode,
                     categoryState = homeAppCategoryState,

@@ -113,6 +113,46 @@ public final class MainActivity extends Activity {
     private final Properties hostProperties = new Properties();
     private boolean cocosBackend;
     private boolean moduleBackend;
+    private ClassLoader moduleClassLoader;
+    private TextView moduleStatus;
+    private final Runnable moduleStartupTimeout = () -> onModuleStage("STARTUP TIMEOUT");
+
+    void onModuleStage(String stage) {
+        runOnUiThread(() -> {
+            if (isDestroyed() || isFinishing() || moduleStatus == null) return;
+            if ("READY".equals(stage)) {
+                supervisor.removeCallbacks(moduleStartupTimeout);
+                moduleStatus.setVisibility(View.GONE);
+            } else {
+                moduleStatus.setText(stage == null
+                        ? "PV7 supervisor: backend startup failed"
+                        : "PV7 supervisor: " + stage);
+                moduleStatus.setVisibility(View.VISIBLE);
+            }
+        });
+    }
+
+    private void showModuleStartup() {
+        moduleStatus = new TextView(this);
+        moduleStatus.setTextColor(0xffffffff);
+        moduleStatus.setBackgroundColor(0xde101010);
+        moduleStatus.setPadding(dp(16), dp(10), dp(16), dp(10));
+        ((android.view.ViewGroup) getWindow().getDecorView()).addView(moduleStatus,
+                new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+        onModuleStage("Starting guest");
+        supervisor.postDelayed(moduleStartupTimeout, 30000);
+    }
+
+
+    @Override
+    public ClassLoader getClassLoader() {
+        return moduleClassLoader != null ? moduleClassLoader : super.getClassLoader();
+    }
+
+    void setModuleClassLoader(ClassLoader loader) {
+        moduleClassLoader = loader;
+    }
+
     private volatile String cocosStage = "Preparing Cocos guest";
     private void setEngineRunning(boolean running) {
         if (cocosBackend) { if (!running) CocosGuestRuntime.stop(); }
@@ -1004,19 +1044,12 @@ public final class MainActivity extends Activity {
                 && !cocosBackend
                 && !"unity".equals(hostProperties.getProperty("guest.engine"));
         if (moduleBackend) {
-            final String guestPackage = hostProperties.getProperty("guest.package", getPackageName());
-            boolean launched = Pv7BackendDispatcher.launch(
-                    this,
-                    guestPackage,
-                    new String[]{"assets/classes2.dex", "assets/guestplatform.dex"},
-                    new String[]{"lib/arm64-v8a/libarmbat_jni.so", "lib/arm64-v8a/libguestsdk.so"},
-                    new kotlin.jvm.functions.Function1<Object, kotlin.Unit>() {
-                        @Override public kotlin.Unit invoke(Object value) {
-                            Log.i("PV7HOST", "Module backend stage: " + value);
-                            return kotlin.Unit.INSTANCE;
-                        }
-                    });
-            if (!launched) throw new IllegalStateException("Module backend could not start");
+            showModuleStartup();
+            if (!Pv7BackendDispatcher.launch(this, hostProperties)) {
+                supervisor.removeCallbacks(moduleStartupTimeout);
+                onModuleStage(null);
+            }
+            return;
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         File guestSharedDir = new File(getFilesDir(), "GuestSharedStorage");
@@ -1152,6 +1185,7 @@ public final class MainActivity extends Activity {
         Log.i("PV7HOST", "PV7LIFE onResume running=" + baselineRunning);
         activityResumed = true;
         updateSupervisorNotification(false);
+        if (moduleBackend) return;
         setGuestBackgrounded(storageRecoveryActive||surfaceNeedsRebind);
         lastGuestProgress = SystemClock.elapsedRealtime();
         supervisor.removeCallbacks(guestWatchdog);
@@ -1171,7 +1205,7 @@ public final class MainActivity extends Activity {
         activityResumed = false;
         cancelCompatibilityDecision();
         if (!isFinishing()) updateSupervisorNotification(true);
-        setGuestBackgrounded(true);
+        if (!moduleBackend) setGuestBackgrounded(true);
         supervisor.removeCallbacks(guestWatchdog);
         if(performanceOverlay!=null)performanceOverlay.stop();
         // Do not tear the translated Unity runtime down merely because another
@@ -1190,7 +1224,7 @@ public final class MainActivity extends Activity {
         if(performanceOverlay!=null)performanceOverlay.close();
         clearSupervisorNotification();
         restartWhenStopped = false;
-        setEngineRunning(false);
+        if (!moduleBackend) setEngineRunning(false);
         super.onDestroy();
     }
 

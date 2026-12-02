@@ -521,9 +521,18 @@ class PatcherWorker(
                         }
 
                     val assembler = Pv7WrapperAssembler()
-                    val guestPayload = if (app.morphe.manager.domain.pv7.Pv7EngineDetector.detect(inputFile)?.id == "cocos2dx") {
-                        app.morphe.manager.domain.pv7.Pv7CocosGuestPackager.stage(inputFile, File(pv7Work, "guest"))
-                    } else assembler.extractLegacyUnityGuest(inputApk = inputFile, stagingRoot = File(pv7Work, "guest"))
+                    val guestRoot = File(pv7Work, "guest").apply { mkdirs() }
+                    val moduleBackends = pv7BuildPlan.backendDescriptors
+                    if (moduleBackends.size > 1) {
+                        throw java.io.IOException("Select only one PV7 backend module")
+                    }
+                    val guestPayload = when {
+                        moduleBackends.isNotEmpty() ->
+                            app.morphe.manager.domain.pv7.Pv7ApkGuest(guestRoot, inputFile)
+                        app.morphe.manager.domain.pv7.Pv7EngineDetector.detect(inputFile)?.id == "cocos2dx" ->
+                            app.morphe.manager.domain.pv7.Pv7CocosGuestPackager.stage(inputFile, guestRoot)
+                        else -> assembler.extractLegacyUnityGuest(inputFile, guestRoot)
+                    }
 
                     val wrapperPackage = optionValue("wrapper.setPackageId")
                         ?: args.packageName + ".pv7"

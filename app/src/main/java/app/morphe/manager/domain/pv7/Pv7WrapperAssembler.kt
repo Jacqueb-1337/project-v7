@@ -25,6 +25,8 @@ data class Pv7WrapperConfig(
 
 interface Pv7StagedGuest { val root: File }
 
+data class Pv7ApkGuest(override val root: File, val apk: File) : Pv7StagedGuest
+
 data class Pv7GuestPayload(
     override val root: File,
     val libMain: File,
@@ -181,6 +183,7 @@ class Pv7WrapperAssembler {
                     // in scratch only, never bundle a second copy of the APK.
                     copyCocosAssets(guestPayload)
                 }
+                is Pv7ApkGuest -> replaceFile(module, guestPayload.apk, "assets/guest/original.apk")
                 else -> throw IOException("Unknown guest backend")
             }
             // The staged asset root contains both Unity Data and other original
@@ -258,6 +261,7 @@ class Pv7WrapperAssembler {
             }
             props.setProperty("pv7.backend", descriptor.id)
             props.setProperty("pv7.backend.launchMode", descriptor.launchMode)
+            props.setProperty("pv7.backend.dexAssets", descriptor.dexAssets.joinToString(","))
             if (props.getProperty("guest.package").isNullOrBlank()) {
                 props.setProperty("guest.package", config.guestPackageName ?: config.packageName)
             }
