@@ -1,0 +1,6 @@
+{
+  "packageName":"com.mojang.minecraftpe.demo","displayName":"Minecraft PE Demo","recommendedVersion":"0.2.1",
+  "versions":["0.2.1"],"pinnedByDefault":false,"engine":"ARMbat","experimental":true,
+  "gameplayTested":false,"notes":"Experimental target backed by the ARMbat runtime.",
+  "iconUrl":"https://raw.githubusercontent.com/Jacqueb-1337/project-v7/main/catalog/apps/icons/com.mojang.minecraftpe.demo.png"
+}
