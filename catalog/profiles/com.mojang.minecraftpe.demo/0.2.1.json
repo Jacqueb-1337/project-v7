@@ -1,4 +1,4 @@
-﻿{
+{
   "abis": [
     "armeabi-v7a"
   ],
@@ -12,7 +12,8 @@
   "packageId": "com.mojang.minecraftpe.demo",
   "recommendedModules": [
     "core-compat",
-    "armbat-compat"
+    "armbat-compat",
+    "minecraft-demo-remote-lan"
   ],
   "tested": false,
   "versions": [

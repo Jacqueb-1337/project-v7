@@ -150,7 +150,7 @@ final class PerformanceOverlay {
         }
         if(elapsed<1000)return;
         long cpuNow=Process.getElapsedCpuTime();
-        fps=(frameCount-lastFrames)*1000.0/elapsed;
+        fps=frameCount<0?Double.NaN:(frameCount-lastFrames)*1000.0/elapsed;
         cpu=(cpuNow-lastCpu)*100.0/elapsed;
         lastTime=now;lastFrames=frameCount;lastCpu=cpuNow;
         show(width,height);
@@ -186,10 +186,10 @@ final class PerformanceOverlay {
     private void show(int width,int height){
         if(!active||settings==null)return;
         render(view,settings,new String[]{
-            Double.isNaN(fps)?"FPS  sampling":String.format(Locale.US,"FPS  %.1f",fps),
+            Double.isNaN(fps)?(lastFrames<0?"FPS  N/A":"FPS  sampling"):String.format(Locale.US,"FPS  %.1f",fps),
             Double.isNaN(fps)||fps<=0?"Frame  N/A":String.format(Locale.US,"Frame  %.1f ms",1000/fps),
             Double.isNaN(cpu)?"CPU  sampling":String.format(Locale.US,"CPU  %.0f%%",cpu),
             "RAM  "+memory,"Free RAM  "+systemMemory,"Battery  "+temperature,
-            String.format(Locale.US,"Render  %d ? %d",width,height)});
+            width<=0 || height<=0 ? "Render  N/A" : String.format(Locale.US,"Render  %d ? %d",width,height)});
     }
 }

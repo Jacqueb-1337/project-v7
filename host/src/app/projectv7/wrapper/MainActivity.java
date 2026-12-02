@@ -204,13 +204,155 @@ public final class MainActivity extends Activity {
         return toggle;
     }
 
+    private static final String REMOTE_LAN_ENABLED = "remote_lan_enabled";
+    private static final String REMOTE_LAN_HOST = "remote_lan_host";
+
+    private boolean supportsRemoteLan() {
+        try (InputStream ignored = getAssets().open("pv7/remote-lan.enabled")) {
+            return true;
+        } catch (java.io.IOException absent) {
+            return false;
+        }
+    }
+
+    private static String remoteLanAddress(String text) {
+        String input = text.trim();
+        if (input.endsWith(":19132")) input = input.substring(0, input.length() - 6);
+        if (!input.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}")) return null;
+        StringBuilder result = new StringBuilder();
+        for (String part : input.split("\\.")) {
+            int number = Integer.parseInt(part);
+            if (number > 255) return null;
+            if (result.length() > 0) result.append('.');
+            result.append(number);
+        }
+        return result.toString();
+    }
+
+    private void configureRemoteLan() {
+        SharedPreferences prefs = getPreferencesStore();
+        String host = supportsRemoteLan() && prefs.getBoolean(REMOTE_LAN_ENABLED, false)
+                ? remoteLanAddress(prefs.getString(REMOTE_LAN_HOST, "")) : null;
+        try {
+            if (host == null) android.system.Os.unsetenv("PV7_REMOTE_LAN_HOST");
+            else android.system.Os.setenv("PV7_REMOTE_LAN_HOST", host, true);
+        } catch (android.system.ErrnoException failure) {
+            Log.w("PV7HOST", "Unable to configure remote LAN discovery", failure);
+        }
+    }
+
+    private Dialog moduleSettingsDialog;
+    private final Runnable moduleLaunch = this::launchModule;
+
+    private void launchModule() {
+        if (isFinishing() || isDestroyed()) return;
+        moduleLaunchStarted = true;
+        configureRemoteLan();
+        supervisor.postDelayed(moduleStartupTimeout, 30000);
+        if (!Pv7BackendDispatcher.launch(this, hostProperties)) {
+            supervisor.removeCallbacks(moduleStartupTimeout);
+            onModuleStage(null);
+        }
+    }
+
     private void showModuleSettings() {
+        if (isFinishing() || isDestroyed() || moduleSettingsDialog != null) return;
+        supervisor.removeCallbacks(moduleLaunch);
         LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(24), dp(12), dp(24), dp(12));
         form.addView(pauseOnFocusControl());
-        new AlertDialog.Builder(this).setTitle("PV7 supervisor")
-                .setView(form).setPositiveButton("Done", null).show();
+        SharedPreferences prefs = getPreferencesStore();
+        boolean remoteLan = supportsRemoteLan();
+        Switch remoteEnabled = new Switch(this);
+        android.widget.EditText remoteHost = new android.widget.EditText(this);
+        if (remoteLan) {
+            remoteEnabled.setText("Remote LAN discovery");
+            remoteEnabled.setChecked(prefs.getBoolean(REMOTE_LAN_ENABLED, false));
+            form.addView(remoteEnabled);
+            remoteHost.setSingleLine(true);
+            remoteHost.setHint("Host VPN IPv4 address");
+            remoteHost.setText(prefs.getString(REMOTE_LAN_HOST, ""));
+            remoteHost.setEnabled(remoteEnabled.isChecked());
+            remoteEnabled.setOnCheckedChangeListener((button, enabled) -> remoteHost.setEnabled(enabled));
+            form.addView(remoteHost);
+            TextView hint = new TextView(this);
+            hint.setText("Enter the world host’s IPv4 address. Uses UDP 19132. Changes apply at the next launch.");
+            form.addView(hint);
+        }
+        PerformanceOverlay.Settings overlay = PerformanceOverlay.Settings.read(prefs);
+        FrameLayout previewPanel = new FrameLayout(this);
+        previewPanel.setBackgroundColor(0xff202830);
+        previewPanel.setMinimumHeight(dp(120));
+        TextView preview = PerformanceOverlay.makeView(this);
+        previewPanel.addView(preview, PerformanceOverlay.layout(this, 0));
+        form.addView(previewPanel);
+        addOverlaySettings(form, previewPanel, preview, overlay);
+        form.removeView(previewPanel);
+        Dialog dialog = new Dialog(this, android.R.style.Theme_Material_NoActionBar_Fullscreen);
+        moduleSettingsDialog = dialog;
+        LinearLayout actions = new LinearLayout(this);
+        actions.setGravity(Gravity.CENTER);
+        Button reset = new Button(this);
+        reset.setText("Reset defaults");
+        reset.setOnClickListener(v -> {
+            SharedPreferences.Editor editor = prefs.edit().remove(PAUSE_ON_FOCUS_LOSS)
+                    .remove(REMOTE_LAN_ENABLED).remove(REMOTE_LAN_HOST);
+            for (String key : prefs.getAll().keySet()) {
+                if (key.startsWith(PerformanceOverlay.PREFIX)) editor.remove(key);
+            }
+            editor.apply();
+            updateModuleFocus();
+            dialog.dismiss();
+        });
+        Button unchanged = new Button(this);
+        unchanged.setText(moduleLaunchStarted ? "Close" : "Launch unchanged");
+        unchanged.setOnClickListener(v -> dialog.dismiss());
+        Button save = new Button(this);
+        save.setText(moduleLaunchStarted ? "Save" : "Save & launch");
+        save.setOnClickListener(v -> {
+            SharedPreferences.Editor editor = prefs.edit();
+            if (remoteLan) {
+                String host = remoteLanAddress(remoteHost.getText().toString());
+                if (remoteEnabled.isChecked() && host == null) {
+                    remoteHost.setError("Enter a valid IPv4 address");
+                    return;
+                }
+                editor.putBoolean(REMOTE_LAN_ENABLED, remoteEnabled.isChecked());
+                editor.putString(REMOTE_LAN_HOST, host == null ? "" : host);
+            }
+            overlay.write(editor);
+            editor.apply();
+            dialog.dismiss();
+        });
+        for (Button button : new Button[]{reset, unchanged, save}) {
+            button.setTextSize(12);
+            actions.addView(button, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        dialog.setContentView(configureScreen(form, previewPanel, actions,
+                moduleLaunchStarted ? "PV7 supervisor" : "PV7 launch configuration"));
+        dialog.setOnDismissListener(ignored -> {
+            moduleSettingsDialog = null;
+            if (performanceOverlay != null) {
+                performanceOverlay.configure(PerformanceOverlay.Settings.read(prefs));
+            }
+            if (!moduleLaunchStarted && !isFinishing() && !isDestroyed()) {
+                supervisor.postDelayed(moduleLaunch, 500);
+            }
+        });
+        dialog.show();
+        dialog.getWindow().setLayout(-1, -1);
     }
+
+    private boolean moduleLaunchStarted;
+    private final Runnable moduleOverlayTick = new Runnable() {
+        @Override public void run() {
+            if (!activityResumed || isFinishing() || isDestroyed() || performanceOverlay == null) return;
+            android.view.View content = findViewById(android.R.id.content);
+            performanceOverlay.update(-1, 0, 0, content != null && moduleContentAttached);
+            supervisor.postDelayed(this, 1000);
+        }
+    };
 
     @Override
     protected void onNewIntent(Intent intent) {
@@ -271,13 +413,12 @@ public final class MainActivity extends Activity {
         spinnerParams.topMargin = dp(12);
         moduleSplash.addView(moduleSpinner, spinnerParams);
         Button configure = new Button(this);
-        configure.setText("Configure");
+        configure.setText("Pause & configure");
         configure.setOnClickListener(v -> showModuleSettings());
         moduleSplash.addView(configure);
         ((android.view.ViewGroup) getWindow().getDecorView()).addView(moduleSplash,
                 new FrameLayout.LayoutParams(-1, -1));
         onModuleStage("Starting guest");
-        supervisor.postDelayed(moduleStartupTimeout, 30000);
     }
 
 
@@ -735,6 +876,42 @@ public final class MainActivity extends Activity {
         refresh.run();
     }
 
+    private LinearLayout configureScreen(LinearLayout form, FrameLayout previewPanel,
+            LinearLayout actions, String titleText) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(form);
+        LinearLayout content=new LinearLayout(this);
+        boolean landscape=getResources().getDisplayMetrics().widthPixels>getResources().getDisplayMetrics().heightPixels;
+        content.setOrientation(landscape?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
+        LinearLayout previewColumn=new LinearLayout(this);
+        previewColumn.setOrientation(LinearLayout.VERTICAL);
+        previewColumn.setPadding(dp(8),dp(8),dp(16),dp(8));
+        TextView previewLabel=new TextView(this);
+        previewLabel.setText("Overlay preview (sample values)");
+        previewLabel.setPadding(0,0,0,dp(8));
+        previewColumn.addView(previewLabel);
+        previewColumn.addView(previewPanel,new LinearLayout.LayoutParams(-1,0,1));
+        if(landscape){
+            content.addView(scroll,new LinearLayout.LayoutParams(0,-1,1));
+            content.addView(previewColumn,new LinearLayout.LayoutParams(0,-1,1));
+        }else{
+            content.addView(previewColumn,new LinearLayout.LayoutParams(-1,dp(190)));
+            content.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        }
+        LinearLayout screen = new LinearLayout(this);
+        screen.setOrientation(LinearLayout.VERTICAL);
+        screen.setBackgroundColor(0xff151719);
+        TextView title = new TextView(this);
+        title.setText(titleText);
+        title.setTextSize(20);
+        title.setTextColor(0xffeeeeee);
+        title.setPadding(dp(16),dp(8),dp(16),dp(4));
+        screen.addView(title);
+        screen.addView(content,new LinearLayout.LayoutParams(-1,0,1));
+        screen.addView(actions,new LinearLayout.LayoutParams(-1,-2));
+        return screen;
+    }
+
     private void showLaunchFlags() {
         if (launchReady || flagsOpen || restartingGuest) return;
         flagsOpen = true;
@@ -798,38 +975,8 @@ public final class MainActivity extends Activity {
         overlayForm.setOrientation(LinearLayout.VERTICAL);
         addOverlaySettings(overlayForm,previewPanel,preview,overlayConfig);
         form.addView(overlayForm,0);
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(form);
-        LinearLayout content=new LinearLayout(this);
-        boolean landscape=getResources().getDisplayMetrics().widthPixels>getResources().getDisplayMetrics().heightPixels;
-        content.setOrientation(landscape?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
-        LinearLayout previewColumn=new LinearLayout(this);
-        previewColumn.setOrientation(LinearLayout.VERTICAL);
-        previewColumn.setPadding(dp(8),dp(8),dp(16),dp(8));
-        TextView previewLabel=new TextView(this);
-        previewLabel.setText("Overlay preview (sample values)");
-        previewLabel.setPadding(0,0,0,dp(8));
-        previewColumn.addView(previewLabel);
-        previewColumn.addView(previewPanel,new LinearLayout.LayoutParams(-1,0,1));
-        if(landscape){
-            content.addView(scroll,new LinearLayout.LayoutParams(0,-1,1));
-            content.addView(previewColumn,new LinearLayout.LayoutParams(0,-1,1));
-        }else{
-            content.addView(previewColumn,new LinearLayout.LayoutParams(-1,dp(190)));
-            content.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        }
         Dialog dialog = new Dialog(this, android.R.style.Theme_Material_NoActionBar_Fullscreen);
-        LinearLayout screen = new LinearLayout(this);
-        screen.setOrientation(LinearLayout.VERTICAL);
-        screen.setBackgroundColor(0xff151719);
-        TextView title = new TextView(this);
-        title.setText("PV7 launch configuration");
-        title.setTextSize(20);
-        title.setTextColor(0xffeeeeee);
-        title.setPadding(dp(16),dp(8),dp(16),dp(4));
-        screen.addView(title);
-        screen.addView(content,new LinearLayout.LayoutParams(-1,0,1));
-        LinearLayout actions=new LinearLayout(this);
+        LinearLayout actions = new LinearLayout(this);
         actions.setGravity(Gravity.CENTER);
         Button reset=new Button(this);
         reset.setText("Reset defaults");
@@ -868,8 +1015,7 @@ public final class MainActivity extends Activity {
             button.setTextSize(12);
             actions.addView(button,new LinearLayout.LayoutParams(0,-2,1));
         }
-        screen.addView(actions,new LinearLayout.LayoutParams(-1,-2));
-        dialog.setContentView(screen);
+        dialog.setContentView(configureScreen(form, previewPanel, actions, "PV7 launch configuration"));
         dialog.setOnDismissListener(d -> {
             flagsOpen = false;
             performanceOverlay.configure(PerformanceOverlay.Settings.read(prefs));
@@ -1194,10 +1340,9 @@ public final class MainActivity extends Activity {
                 && !"unity".equals(hostProperties.getProperty("guest.engine"));
         if (moduleBackend) {
             showModuleStartup();
-            if (!Pv7BackendDispatcher.launch(this, hostProperties)) {
-                supervisor.removeCallbacks(moduleStartupTimeout);
-                onModuleStage(null);
-            }
+            performanceOverlay = new PerformanceOverlay(this, (FrameLayout) getWindow().getDecorView());
+            performanceOverlay.configure(PerformanceOverlay.Settings.read(getPreferencesStore()));
+            supervisor.postDelayed(moduleLaunch, 3000);
             return;
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -1334,7 +1479,7 @@ public final class MainActivity extends Activity {
         Log.i("PV7HOST", "PV7LIFE onResume running=" + baselineRunning);
         activityResumed = true;
         updateSupervisorNotification(false);
-        if (moduleBackend) { updateModuleFocus(); return; }
+        if (moduleBackend) { updateModuleFocus(); supervisor.post(moduleOverlayTick); return; }
         setGuestBackgrounded(storageRecoveryActive||surfaceNeedsRebind);
         lastGuestProgress = SystemClock.elapsedRealtime();
         supervisor.removeCallbacks(guestWatchdog);
@@ -1357,6 +1502,7 @@ public final class MainActivity extends Activity {
         if (moduleBackend) updateModuleFocus();
         else if (pauseOnFocusLoss()) setGuestBackgrounded(true);
         supervisor.removeCallbacks(guestWatchdog);
+        supervisor.removeCallbacks(moduleOverlayTick);
         if(performanceOverlay!=null)performanceOverlay.stop();
         // Do not tear the translated Unity runtime down merely because another
         // Activity covered us. If Android actually destroys the Surface,

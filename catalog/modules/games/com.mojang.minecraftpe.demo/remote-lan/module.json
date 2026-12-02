@@ -1,0 +1,31 @@
+{
+  "id": "minecraft-demo-remote-lan",
+  "name": "Minecraft Demo Remote LAN Discovery",
+  "version": "0.1.0",
+  "kind": "game",
+  "description": "Adds an optional supervisor setting to find Minecraft PE Demo worlds at a remote IPv4 address. Remote discovery is off by default.",
+  "targets": {
+    "packageIds": [
+      "com.mojang.minecraftpe.demo"
+    ],
+    "versions": [
+      "0.2.1"
+    ],
+    "abis": [
+      "armeabi",
+      "armeabi-v7a"
+    ],
+    "engines": [
+      "armbat"
+    ]
+  },
+  "dependencies": [
+    "armbat-compat"
+  ],
+  "suggestedWhenMatched": true,
+  "operations": [],
+  "payloadFiles": [
+    "assets/pv7/remote-lan.enabled",
+    "lib/arm64-v8a/libarmbat_jni.so"
+  ]
+}

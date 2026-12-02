@@ -1,0 +1,42 @@
+--- a/runtime/src/kernel/guest_kernel.cpp
++++ b/runtime/src/kernel/guest_kernel.cpp
+@@ -25,6 +25,7 @@
+ #include <net/if.h>
+ #include <netdb.h>
+ #include <netinet/in.h>
++#include <arpa/inet.h>
+ #include <poll.h>
+ #include <sched.h>
+ #include <sys/epoll.h>
+@@ -2941,6 +2942,31 @@
+                 return -EFAULT;
+             }
+             std::memcpy(&peer, arena_.Ptr(address), peer_length);
++            // Echo legacy Minecraft discovery from the same guest UDP socket.
++            const int saved_errno = errno;
++            const char* remote = std::getenv("PV7_REMOTE_LAN_HOST");
++            if (remote && peer.ss_family == AF_INET && peer_length >= sizeof(sockaddr_in)
++                    && length >= 25) {
++                const auto* target = reinterpret_cast<const sockaddr_in*>(&peer);
++                const auto* ping = reinterpret_cast<const unsigned char*>(arena_.Ptr(buffer));
++                constexpr unsigned char magic[] = {
++                    0x00,0xff,0xff,0x00,0xfe,0xfe,0xfe,0xfe,
++                    0xfd,0xfd,0xfd,0xfd,0x12,0x34,0x56,0x78
++                };
++                if (ntohs(target->sin_port) == 19132 &&
++                        (ntohl(target->sin_addr.s_addr) & 0xff) == 0xff &&
++                        (ping[0] == 0x01 || ping[0] == 0x02) &&
++                        std::memcmp(ping + 9, magic, sizeof(magic)) == 0) {
++                    sockaddr_in unicast{};
++                    unicast.sin_family = AF_INET;
++                    unicast.sin_port = target->sin_port;
++                    if (inet_pton(AF_INET, remote, &unicast.sin_addr) == 1) {
++                        ::sendto(fd, ping, length, flags,
++                                 reinterpret_cast<const sockaddr*>(&unicast), sizeof(unicast));
++                    }
++                }
++            }
++            errno = saved_errno;
+             const ssize_t result = ::sendto(fd, arena_.Ptr(buffer), length, flags,
+                                             reinterpret_cast<const sockaddr*>(&peer), peer_length);
+             return result < 0 ? -errno : static_cast<std::int32_t>(result);
