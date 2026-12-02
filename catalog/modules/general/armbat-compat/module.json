@@ -5,5 +5,5 @@
   "dependencies":["core-compat"],"suggestedWhenMatched":true,
   "operations":[{"type":"compat.module","value":"armbat"}],
   "payloadFiles":["lib/arm64-v8a/libarmbat_jni.so","lib/arm64-v8a/libguestsdk.so","assets/guestplatform.dex","assets/classes2.dex"],
-  "backend":{"id":"armbat","launchMode":"generic","nativeLibraries":["lib/arm64-v8a/libarmbat_jni.so","lib/arm64-v8a/libguestsdk.so"],"dexAssets":["assets/guestplatform.dex","assets/classes2.dex"],"hostProperties":{"guest.engine":"armbat","guest.backend":"armbat"}}
+  "backend":{"id":"armbat","launchMode":"generic","launcherClass":"dev.armbat.GuestLauncher","launcherMethod":"launch","guestStaging":"original-apk","nativeLibraries":["lib/arm64-v8a/libarmbat_jni.so","lib/arm64-v8a/libguestsdk.so"],"dexAssets":["assets/guestplatform.dex","assets/classes2.dex"],"hostProperties":{"guest.engine":"armbat","guest.backend":"armbat"}}
 }
