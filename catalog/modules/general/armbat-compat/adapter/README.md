@@ -27,3 +27,15 @@ expected code has changed and needs review.
 After building a new runtime, update the module payloads and their
 hashes together, bump the module version, then verify the Minecraft
 menu and world before publishing the replacement binaries.
+
+## Guest native library stubs
+
+`patches/0002-recover-guest-library-stubs.patch` adds a general fallback
+for Java `System.loadLibrary` requests when a guest's generated stub is
+missing from code cache. The fallback checks the selected ARM32 ABI in
+the guest APK and recreates the wrapper's stub in private persistent
+storage. It does not copy ARM32 libraries into the Android host loader.
+
+Apply this patch in the disposable ARMbat build checkout before building
+its Android classes. Replace the matching module DEX files together
+after verifying guests can start and call their native libraries.

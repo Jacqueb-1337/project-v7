@@ -1,0 +1,70 @@
+--- a/app/src/main/java/dev/armbat/GuestLauncher.kt
++++ b/app/src/main/java/dev/armbat/GuestLauncher.kt
+@@ -86,6 +86,8 @@
+         libraryPath: String?,
+         parent: ClassLoader,
+         private val apkPath: String,
++        private val stubArchivePath: String,
++        private val persistentStubRoot: File,
+     ) : DexClassLoader(dexPath, optimizedDirectory, libraryPath, parent) {
+         private val archive: String = File(apkPath).toURI().toURL().toString()
+ 
+@@ -128,9 +130,48 @@
+          * entry is run now, at that same point; a library without one passes
+          * through untouched.
+          */
++        @Synchronized
+         override fun findLibrary(name: String): String? {
++            val path = super.findLibrary(name)?.takeIf { File(it).isFile }
++                ?: recoverGuestLibraryStub(System.mapLibraryName(name))
++                ?: return super.findLibrary(name)
+             GuestNatives.libraryLoaded(name)
+-            return super.findLibrary(name)
++            return path
++        }
++
++        private fun recoverGuestLibraryStub(fileName: String): String? {
++            // Android can discard code_cache after installation or an update.
++            // Recover only stand-ins for libraries actually present in this guest.
++            if (!fileName.matches(Regex("lib[A-Za-z0-9_.+-]+[.]so"))) return null
++            return runCatching {
++                val guestHasLibrary = ZipFile(apkPath).use { guest ->
++                    val hasV7 = guest.entries().asSequence().any {
++                        !it.isDirectory && it.name.startsWith("lib/armeabi-v7a/") && it.name.endsWith(".so")
++                    }
++                    val abi = if (hasV7) "armeabi-v7a" else "armeabi"
++                    guest.getEntry("lib/$abi/$fileName")?.isDirectory == false
++                }
++                if (!guestHasLibrary) return null
++                val stub = ZipFile(stubArchivePath).use { host ->
++                    val entry = host.getEntry("lib/arm64-v8a/libguestsdk.so") ?: return null
++                    host.getInputStream(entry).use { it.readBytes() }
++                }
++                val digest = java.security.MessageDigest.getInstance("SHA-256")
++                    .digest(stub).joinToString("") { "%02x".format(it.toInt() and 255) }
++                val directory = File(persistentStubRoot, digest)
++                check(directory.isDirectory || directory.mkdirs())
++                val target = File(directory, fileName)
++                if (!target.isFile || !target.readBytes().contentEquals(stub)) {
++                    val temporary = File.createTempFile("stub-", ".so", directory)
++                    try {
++                        temporary.writeBytes(stub)
++                        check(temporary.renameTo(target))
++                    } finally {
++                        temporary.delete()
++                    }
++                }
++                target.absolutePath
++            }.getOrNull()
+         }
+     }
+ 
+@@ -1045,6 +1086,8 @@
+             nativeDir,
+             host.classLoader,
+             apkPath,
++            host.applicationInfo.sourceDir,
++            File(host.filesDir, "pv7-native-stubs"),
+         )
+         // The screen the guest is going to draw on is fixed here, before its
+         // resources exist: an archive layouts its interface from the screen the
