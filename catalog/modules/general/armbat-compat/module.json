@@ -1,7 +1,7 @@
 {
   "id": "armbat-compat",
   "name": "ARMbat Compatibility",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "kind": "general",
   "category": "Engine compatibility",
   "description": "Experimental ARM32 guest runtime for Project V7.",
@@ -29,7 +29,8 @@
     "lib/arm64-v8a/libguestsdk.so",
     "assets/guestplatform.dex",
     "assets/classes2.dex",
-    "assets/armbat-dependencies.dex"
+    "assets/armbat-dependencies.dex",
+    "assets/pv7-armbat-input.dex"
   ],
   "backend": {
     "id": "armbat",
@@ -40,12 +41,14 @@
     ],
     "dexAssets": [
       "assets/classes2.dex",
-      "assets/armbat-dependencies.dex"
+      "assets/armbat-dependencies.dex",
+      "assets/pv7-armbat-input.dex"
     ],
     "hostProperties": {
       "pv7.backend.launcherClass": "dev.armbat.GuestLauncher",
       "guest.engine": "armbat",
-      "guest.backend": "armbat"
+      "guest.backend": "armbat",
+      "pv7.backend.inputAdapterClass": "app.projectv7.modules.armbat.ArmbatInputAdapter"
     }
   }
 }

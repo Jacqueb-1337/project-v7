@@ -52,6 +52,11 @@ public final class Pv7BackendDispatcher {
             Class<?> launcherClass = loader.loadClass(launcherName);
             host.setModuleClassLoader(loader);
             Object launcher = launcherClass.getConstructor(Activity.class).newInstance(host);
+            String inputAdapter = properties.getProperty("pv7.backend.inputAdapterClass");
+            if (inputAdapter != null && !inputAdapter.trim().isEmpty()) {
+                host.setModuleInputAdapter(loader.loadClass(inputAdapter).getMethod(
+                        "dispatchTouch", Activity.class, android.view.MotionEvent.class));
+            }
             host.setModuleLauncher(launcher);
             launcherClass.getMethod("launch", String.class, callbackType)
                     .invoke(launcher, guest.getAbsolutePath(), callback);

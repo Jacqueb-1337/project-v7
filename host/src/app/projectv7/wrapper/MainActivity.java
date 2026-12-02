@@ -121,6 +121,52 @@ public final class MainActivity extends Activity {
         moduleLauncher = launcher;
     }
 
+    private java.lang.reflect.Method moduleInputAdapter;
+
+    void setModuleInputAdapter(java.lang.reflect.Method adapter) {
+        moduleInputAdapter = adapter;
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        if (moduleBackend && moduleContentAttached && moduleInputAdapter != null) {
+            try {
+                if (Boolean.TRUE.equals(moduleInputAdapter.invoke(null, this, event))) return true;
+            } catch (ReflectiveOperationException failure) {
+                Log.w("PV7HOST", "Backend input adapter failed", failure);
+                moduleInputAdapter = null;
+            }
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
+    private boolean startModuleGuestActivity(Intent intent, int requestCode) {
+        if (!moduleBackend || moduleLauncher == null || intent == null ||
+                intent.getComponent() == null) return false;
+        String targetPackage = intent.getComponent().getPackageName();
+        if (!targetPackage.equals(hostProperties.getProperty("guest.package"))) return false;
+        try {
+            return Boolean.TRUE.equals(moduleLauncher.getClass()
+                    .getMethod("startGuestActivity", Intent.class, int.class)
+                    .invoke(moduleLauncher, intent, requestCode));
+        } catch (ReflectiveOperationException failure) {
+            Log.w("PV7HOST", "Backend could not route guest activity", failure);
+            return false;
+        }
+    }
+
+    @Override
+    public void startActivityFromChild(Activity child, Intent intent, int requestCode) {
+        startActivityFromChild(child, intent, requestCode, null);
+    }
+
+    @Override
+    public void startActivityFromChild(Activity child, Intent intent, int requestCode, Bundle options) {
+        if (!startModuleGuestActivity(intent, requestCode)) {
+            super.startActivityFromChild(child, intent, requestCode, options);
+        }
+    }
+
     private boolean pauseOnFocusLoss() {
         return getPreferencesStore().getBoolean(PAUSE_ON_FOCUS_LOSS, true);
     }
