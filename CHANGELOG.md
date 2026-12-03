@@ -1,3 +1,10 @@
+# [1.50.0](https://github.com/Jacqueb-1337/project-v7/compare/v1.49.0...v1.50.0) (2026-12-02)
+
+- **ARMbat display:** Matches the current display by default. Choose classic, 720p, 1080p, or a custom size in Supervisor and relaunch to apply.
+- **Module settings:** Selected modules can declare and register Supervisor controls. Adding a new control no longer needs a patcher update; repatch the game with the updated module.
+- **Minecraft Pocket Edition 0.9.0:** Official playable catalog entry with ARMbat, private world storage, and tested LAN play.
+- **Android Files:** Each patched game uses its own storage label. Updating an existing label requires repatching; save paths and provider IDs are unchanged.
+
 # [1.49.0](https://github.com/Jacqueb-1337/project-v7/compare/v1.48.0...v1.49.0) (2026-12-02)
 
 - ARMbat Compatibility 0.3.7 fixes black screens caused by unused vertex arrays blocking valid draws. Verified the Minecraft PE menu on Android.
