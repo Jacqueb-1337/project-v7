@@ -1,0 +1,22 @@
+{
+  "id": "minecraftpe-0.9.0-armbat",
+  "packageId": "com.mojang.minecraftpe",
+  "versions": [
+    "0.9.0"
+  ],
+  "abis": [
+    "armeabi-v7a"
+  ],
+  "engines": [
+    "armbat"
+  ],
+  "recommendedModules": [
+    "core-compat",
+    "armbat-compat"
+  ],
+  "blacklist": [],
+  "maintainer": "Project V7",
+  "tested": true,
+  "playable": true,
+  "notes": "Minecraft Pocket Edition 0.9.0 reached gameplay, joined a LAN world, and created, saved, and reopened a private local world on the tested Android device."
+}

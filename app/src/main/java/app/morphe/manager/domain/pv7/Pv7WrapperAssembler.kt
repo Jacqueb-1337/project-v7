@@ -432,7 +432,13 @@ class Pv7WrapperAssembler {
         val props = java.util.Properties()
         apk.getInputSource(path)?.openStream()?.bufferedReader()?.use { props.load(it) }
         ordered.forEach { module ->
-            module.wrapperProperties.forEach { (key, value) -> props.setProperty(key, value) }
+            module.wrapperProperties.forEach { (key, value) ->
+                val prefix = "pv7.supervisor.settings."
+                if (key.startsWith(prefix) && (key != prefix + module.id || value.length > 8192)) {
+                    throw IOException("Invalid Supervisor settings registration from ${module.id}")
+                }
+                props.setProperty(key, value)
+            }
         }
         props.setProperty("guest.package", config.guestPackageName ?: config.packageName)
         props.setProperty("guest.versionCode", (config.versionCode ?: 0).toString())

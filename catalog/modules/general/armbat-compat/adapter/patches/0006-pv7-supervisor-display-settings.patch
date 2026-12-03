@@ -1,0 +1,103 @@
+diff --git a/app/src/main/java/dev/armbat/GuestLauncher.kt b/app/src/main/java/dev/armbat/GuestLauncher.kt
+--- a/app/src/main/java/dev/armbat/GuestLauncher.kt
++++ b/app/src/main/java/dev/armbat/GuestLauncher.kt
+@@ -69,11 +69,19 @@
+  * them.
+  */
+ class GuestLauncher(private val host: Activity) {
++    private val embedded = runCatching {
++        host.assets.open("pv7/host.properties").use { true }
++    }.getOrDefault(false)
++
+     init {
+-        // A generated PV7 wrapper embeds one guest and has its own app sandbox.
+-        if (runCatching { host.assets.open("pv7/host.properties").use { true } }.getOrDefault(false)) {
+-            GuestStorage.configureEmbedded(host)
+-        }
++        if (embedded) GuestStorage.configureEmbedded(host)
++    }
++
++    private fun supervisorSetting(key: String, fallback: String): String {
++        return runCatching {
++            host.javaClass.getMethod("getModuleSetting", String::class.java, String::class.java)
++                .invoke(host, "armbat-compat", key) as? String
++        }.getOrNull() ?: fallback
+     }
+
+
+@@ -1009,6 +1017,7 @@
+         val virtualHeight: Int,
+         val densityDpi: Int,
+         val resolution: GuestScreen.Resolution,
++        val customSize: Pair<Int, Int>?,
+         val refreshRate: Float,
+     )
+
+@@ -1066,8 +1075,18 @@
+         // are built once, so a change made while it runs belongs to the next
+         // launch.
+         val landscape = wantsLandscape(activity.screenOrientation)
+-        val resolution = GuestScreen.resolution(host, archivePackage)
+-        val (virtualWidth, virtualHeight) = virtualSize(resolution, targetSdk, landscape)
++        val mode = if (embedded) supervisorSetting("display.mode", "native") else null
++        val resolution = when (mode) {
++            "custom", "auto" -> GuestScreen.Resolution.AUTO
++            null -> GuestScreen.resolution(host, archivePackage)
++            else -> GuestScreen.Resolution.of(mode) ?: GuestScreen.Resolution.NATIVE
++        }
++        val customSize = if (mode == "custom") {
++            val a = (supervisorSetting("display.short", "900").toIntOrNull() ?: 900).coerceIn(240, 2160)
++            val b = (supervisorSetting("display.long", "1600").toIntOrNull() ?: 1600).coerceIn(240, 3840)
++            minOf(a, b) to maxOf(a, b)
++        } else null
++        val (virtualWidth, virtualHeight) = virtualSize(resolution, targetSdk, landscape, customSize)
+         val densityDpi = virtualDensity(resolution, minOf(virtualWidth, virtualHeight))
+         val refreshRate = guestRefreshRate(GuestScreen.refreshRate(host, archivePackage))
+         val screen = ApkResources.Screen(virtualWidth, virtualHeight, densityDpi)
+@@ -1093,7 +1112,7 @@
+             virtualWidth = virtualWidth,
+             virtualHeight = virtualHeight,
+             densityDpi = densityDpi,
+-            resolution = resolution,
++            resolution = resolution, customSize,
+             refreshRate = refreshRate,
+         )
+     }
+@@ -2077,7 +2096,7 @@
+             return
+         }
+         val resolution = session.prepared.resolution
+-        val (width, height) = virtualSize(resolution, session.prepared.targetSdk, landscape)
++        val (width, height) = virtualSize(resolution, session.prepared.targetSdk, landscape, session.prepared.customSize)
+         ArmbatLog.i(TAG, "guest screen rotated: ${width}x$height")
+         val densityDpi = virtualDensity(resolution, minOf(width, height))
+         val metrics = android.util.DisplayMetrics()
+@@ -2296,9 +2315,18 @@
+         resolution: GuestScreen.Resolution,
+         targetSdk: Int,
+         landscape: Boolean,
++        customSize: Pair<Int, Int>? = null,
+     ): Pair<Int, Int> {
++        if (customSize != null) {
++            val (short, long) = customSize
++            return if (landscape) long to short else short to long
++        }
+         if (resolution == GuestScreen.Resolution.NATIVE) {
+-            val (short, long) = GuestScreen.panelSize(host)
++            @Suppress("DEPRECATION")
++            val mode = if (embedded) host.windowManager.defaultDisplay.mode else null
++            val (short, long) = mode?.let {
++                minOf(it.physicalWidth, it.physicalHeight) to maxOf(it.physicalWidth, it.physicalHeight)
++            } ?: GuestScreen.panelSize(host)
+             return if (landscape) long to short else short to long
+         }
+         val (short, long) = when (resolution) {
+@@ -2310,7 +2338,7 @@
+                 else -> 1080 to 1920
+             }
+         }
+-        if (!GuestScreen.widescreen(host)) {
++        if (embedded || !GuestScreen.widescreen(host)) {
+             return if (landscape) long to short else short to long
+         }
+         val panel = host.resources.displayMetrics

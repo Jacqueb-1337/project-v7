@@ -1,7 +1,7 @@
 {
   "id": "armbat-compat",
   "name": "ARMbat Compatibility",
-  "version": "0.3.9",
+  "version": "0.3.10",
   "kind": "general",
   "category": "Engine compatibility",
   "description": "Experimental ARM32 guest runtime for Project V7.",
@@ -52,5 +52,8 @@
       "pv7.backend.backMethod": "pressBack",
       "pv7.backend.destroyMethod": "destroy"
     }
+  },
+  "wrapperProperties": {
+    "pv7.supervisor.settings.armbat-compat": "{\"version\":1,\"title\":\"ARMbat display\",\"options\":[{\"key\":\"display.mode\",\"type\":\"choice\",\"label\":\"Guest display size\",\"description\":\"Device uses this display\\u2019s dimensions. Changes apply on next launch.\",\"default\":\"native\",\"choices\":[{\"value\":\"native\",\"label\":\"Device size\"},{\"value\":\"auto\",\"label\":\"Classic game size\"},{\"value\":\"720\",\"label\":\"1280 \\u00d7 720\"},{\"value\":\"1080\",\"label\":\"1920 \\u00d7 1080\"},{\"value\":\"custom\",\"label\":\"Custom\"}]},{\"key\":\"display.long\",\"type\":\"integer\",\"label\":\"Custom long side (px)\",\"description\":\"Only used with Custom. Follows the game\\u2019s orientation.\",\"default\":\"1600\",\"min\":240,\"max\":3840},{\"key\":\"display.short\",\"type\":\"integer\",\"label\":\"Custom short side (px)\",\"default\":\"900\",\"min\":240,\"max\":2160}]}"
   }
 }

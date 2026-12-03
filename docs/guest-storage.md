@@ -1,17 +1,17 @@
 # Generic PV7 guest storage
 
-Every generated Project V7 wrapper exposes a **PV7 Game Storage** entry in
+Every generated Project V7 wrapper exposes a **Game Name Storage** entry in
 Android's Files app. All four categories belong to the **same app-private
 shared guest directory**, and all are equally editable through the system
 Storage Access Framework (SAF) picker:
 
 ```text
 <app-private filesDir>/
-``` GuestSharedStorage/
-    ``` obb/
-    ``` data/
-    ``` cache/
-    ``` files/
+  GuestSharedStorage/
+    obb/
+    data/
+    cache/
+    files/
 ```
 
 | Files folder | Backing directory |
@@ -22,7 +22,7 @@ Storage Access Framework (SAF) picker:
 | `files/` | `getFilesDir()/GuestSharedStorage/files/` |
 
 Users can import, read, write, create, rename and delete files in all four
-areas from **PV7 Game Storage** in Android's Files app. The provider gives
+areas from the game's storage entry in Android's Files app. The provider gives
 the selected Files client scoped access to these purpose-built directories
 without root or unrestricted storage permissions. It does not expose the
 wrapper's settings, databases, keys, or unrelated private data.

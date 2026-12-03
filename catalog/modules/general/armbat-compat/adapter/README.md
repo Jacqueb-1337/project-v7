@@ -63,3 +63,7 @@ use their own GuestSharedStorage/files/armbat directory for guest files and
 saves and the existing private GuestSharedStorage/obb folder for expansion
 files. Standalone ARMbat still uses its shared library. No existing save
 directories are moved or deleted.
+
+Patch 0006 makes embedded ARMbat use the host display by default and
+reads the registered Supervisor size override before boot. Standalone
+ARMbat keeps its existing display preferences.

@@ -55,7 +55,7 @@ Best Park requires the original matching APK and OBB. Its 1.2.0-labeled experime
 1. Download and install the [latest Project V7 Android Patcher](https://github.com/Jacqueb-1337/project-v7/releases/latest).
 2. Choose a supported game and select its original APK (or an installed copy where supported).
 3. Select the recommended compatibility modules and patch the APK.
-4. Install the resulting standalone APK. Supply any required original OBB through [PV7 Game Storage](docs/guest-storage.md).
+4. Install the resulting standalone APK. Supply any required original OBB through [the game's private storage](docs/guest-storage.md).
 
 Have a game you want to revive? [Open a compatibility request](https://github.com/Jacqueb-1337/project-v7/issues) with its exact version, package name and engine if known.
 
@@ -171,7 +171,7 @@ You can [check Project V7 releases](https://github.com/Jacqueb-1337/project-v7/r
 
 ## Guest storage and OBB expansion files
 
-Every PV7-generated wrapper exposes **PV7 Game Storage** in Android's Files
+Every PV7-generated wrapper exposes **Game Name Storage** in Android's Files
 picker, with **obb**, **data**, **cache** and **files** all stored under
 one app-private `GuestSharedStorage` directory. This does not grant access to other apps'
 protected directories or make unsupported engines playable.

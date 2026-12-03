@@ -270,6 +270,18 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private final Pv7SupervisorSettings moduleSettings = new Pv7SupervisorSettings();
+
+    /** Registers a versioned settings section. Call before opening Supervisor settings. */
+    public boolean registerModuleSettings(String moduleId, String schemaJson) {
+        return moduleSettings.register(moduleId, schemaJson);
+    }
+
+    /** Returns the validated value, its declared default, or null for an unknown setting. */
+    public String getModuleSetting(String moduleId, String key) {
+        return moduleSettings.get(getPreferencesStore(), moduleId, key);
+    }
+
     private Dialog moduleSettingsDialog;
     private final Runnable moduleLaunch = this::launchModule;
 
@@ -309,6 +321,7 @@ public final class MainActivity extends Activity {
             hint.setText("Enter the world host’s IPv4 address. Uses UDP 19132. Changes apply at the next launch.");
             form.addView(hint);
         }
+        Pv7SupervisorSettings.Form settingsForm = moduleSettings.addTo(form, prefs);
         PerformanceOverlay.Settings overlay = PerformanceOverlay.Settings.read(prefs);
         FrameLayout previewPanel = new FrameLayout(this);
         previewPanel.setBackgroundColor(0xff202830);
@@ -327,6 +340,7 @@ public final class MainActivity extends Activity {
         reset.setOnClickListener(v -> {
             SharedPreferences.Editor editor = prefs.edit().remove(PAUSE_ON_FOCUS_LOSS)
                     .remove(REMOTE_LAN_ENABLED).remove(REMOTE_LAN_HOST);
+            moduleSettings.reset(editor);
             for (String key : prefs.getAll().keySet()) {
                 if (key.startsWith(PerformanceOverlay.PREFIX)) editor.remove(key);
             }
@@ -350,6 +364,7 @@ public final class MainActivity extends Activity {
                 editor.putBoolean(REMOTE_LAN_ENABLED, remoteEnabled.isChecked());
                 editor.putString(REMOTE_LAN_HOST, host == null ? "" : host);
             }
+            if (!settingsForm.save(editor)) return;
             overlay.write(editor);
             editor.apply();
             dialog.dismiss();
@@ -975,6 +990,7 @@ public final class MainActivity extends Activity {
         form.addView(pauseOnFocusControl());
         Spinner[] controls = new Spinner[FLAG_KEYS.length];
         SharedPreferences prefs = getPreferencesStore();
+        Pv7SupervisorSettings.Form settingsForm = moduleSettings.addTo(form, prefs);
         for (int i = 0; i < FLAG_KEYS.length; i++) {
             TextView label = new TextView(this);
             label.setText(FLAG_LABELS[i]);
@@ -1030,6 +1046,7 @@ public final class MainActivity extends Activity {
         reset.setText("Reset defaults");
         reset.setOnClickListener(v -> {
             SharedPreferences.Editor editor = prefs.edit();
+            moduleSettings.reset(editor);
             for (String key : FLAG_KEYS) editor.remove(FLAG_PREFIX + key);
             for (String key : CACHE_KEYS) editor.remove(CACHE_PREFIX + key);
             for (String key : prefs.getAll().keySet()) if(key.startsWith(PerformanceOverlay.PREFIX)) editor.remove(key);
@@ -1055,6 +1072,7 @@ public final class MainActivity extends Activity {
                 if (choice <= 0) editor.remove(key);
                 else editor.putString(key, CACHE_VALUES[i][choice]);
             }
+            if (!settingsForm.save(editor)) return;
             overlayConfig.write(editor);
             editor.commit();
             dialog.dismiss();
@@ -1397,6 +1415,7 @@ public final class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         HostKeyboard.attach(this);
         configureHostOptions();
+        moduleSettings.registerProperties(hostProperties);
         cocosBackend = "cocos2dx".equals(hostProperties.getProperty("guest.engine"));
         moduleBackend = !"".equals(hostProperties.getProperty("pv7.backend", ""))
                 && !cocosBackend

@@ -54,6 +54,13 @@ public final class Pv7GameStorageDocumentsProvider extends DocumentsProvider {
         return getContext().getPackageName() + ".gamefiles";
     }
 
+    private String storageLabel() {
+        Context context = getContext();
+        CharSequence label = context.getApplicationInfo().loadLabel(context.getPackageManager());
+        String title = label == null ? "" : label.toString().trim();
+        return (title.isEmpty() ? context.getPackageName() : title) + " Storage";
+    }
+
     private File directoryFor(String kind) throws FileNotFoundException {
         if (!Arrays.asList(FOLDERS).contains(kind)) throw new FileNotFoundException("Invalid storage area");
         final File target = new File(
@@ -153,7 +160,7 @@ public final class Pv7GameStorageDocumentsProvider extends DocumentsProvider {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put(DocumentsContract.Root.COLUMN_ROOT_ID, ROOT);
         data.put(DocumentsContract.Root.COLUMN_DOCUMENT_ID, VIRTUAL_ROOT);
-        data.put(DocumentsContract.Root.COLUMN_TITLE, "PV7 Game Storage");
+        data.put(DocumentsContract.Root.COLUMN_TITLE, storageLabel());
         data.put(DocumentsContract.Root.COLUMN_SUMMARY, "OBB, saves and guest files");
         data.put(DocumentsContract.Root.COLUMN_FLAGS,
                  DocumentsContract.Root.FLAG_LOCAL_ONLY |
@@ -168,7 +175,7 @@ public final class Pv7GameStorageDocumentsProvider extends DocumentsProvider {
     public Cursor queryDocument(String documentId, String[] projection) throws FileNotFoundException {
         MatrixCursor c = cursor(projection, DOCUMENT_PROJECTION);
         if (VIRTUAL_ROOT.equals(documentId)) {
-            virtualRow(c, VIRTUAL_ROOT, "PV7 Game Storage");
+            virtualRow(c, VIRTUAL_ROOT, storageLabel());
         } else {
             String kind = category(documentId);
             File item = resolve(documentId);

@@ -1,0 +1,14 @@
+{
+  "packageName": "com.mojang.minecraftpe",
+  "displayName": "Minecraft Pocket Edition",
+  "recommendedVersion": "0.9.0",
+  "versions": [
+    "0.9.0"
+  ],
+  "pinnedByDefault": false,
+  "engine": "ARMbat",
+  "experimental": false,
+  "gameplayTested": true,
+  "notes": "Minecraft Pocket Edition 0.9.0 reached gameplay, joined a LAN world, and created, saved, and reopened a private local world on the tested Android device. Other versions are not covered by this profile.",
+  "iconUrl": "https://raw.githubusercontent.com/Jacqueb-1337/project-v7/main/catalog/apps/icons/com.mojang.minecraftpe.png"
+}
