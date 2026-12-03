@@ -1,0 +1,71 @@
+diff --git a/app/src/main/java/dev/armbat/GuestLauncher.kt b/app/src/main/java/dev/armbat/GuestLauncher.kt
+--- a/app/src/main/java/dev/armbat/GuestLauncher.kt
++++ b/app/src/main/java/dev/armbat/GuestLauncher.kt
+@@ -68,8 +68,16 @@
+  * class are non-SDK interfaces, and Android only lets a debuggable process reach
+  * them.
+  */
+ class GuestLauncher(private val host: Activity) {
++    init {
++        // A generated PV7 wrapper embeds one guest and has its own app sandbox.
++        if (runCatching { host.assets.open("pv7/host.properties").use { true } }.getOrDefault(false)) {
++            GuestStorage.configureEmbedded(host)
++        }
++    }
++
++
+     // Optional contract used by PV7's backend-independent supervisor.
+     fun enableSupervisor() = GuestNatives.enableSupervisor()
+     fun supervisorFault(): String? = GuestNatives.supervisorFault()
+
+diff --git a/app/src/main/java/dev/armbat/GuestStorage.kt b/app/src/main/java/dev/armbat/GuestStorage.kt
+--- a/app/src/main/java/dev/armbat/GuestStorage.kt
++++ b/app/src/main/java/dev/armbat/GuestStorage.kt
+@@ -31,13 +31,32 @@
+
+     /** The folder under the shared storage root. */
+     private const val FOLDER = "armbat"
+
+-    /** Shared storage root, e.g. /storage/emulated/0. */
++    @Volatile private var embeddedBase: File? = null
++
++    /** The standalone ARMbat app keeps using its user-accessible shared library. */
+     @Suppress("DEPRECATION")
+-    fun root(): File = File(Environment.getExternalStorageDirectory(), FOLDER)
++    private fun sharedRoot(): File = File(Environment.getExternalStorageDirectory(), FOLDER)
+
+-    fun isAvailable(): Boolean = Environment.isExternalStorageManager()
++    /**
++     * A patched app keeps its guest data inside its own Android sandbox.
++     * No broad storage permission or access to other games' files is needed.
++     */
++    @Synchronized
++    fun configureEmbedded(context: Context) {
++        if (embeddedBase != null) return
++        val base = File(context.filesDir, "GuestSharedStorage")
++        val privateRoot = File(base, "files/$FOLDER")
++        check(privateRoot.isDirectory || privateRoot.mkdirs()) { "Cannot create guest storage" }
++        check(privateRoot.canWrite()) { "Guest storage is not writable" }
++        embeddedBase = base
++    }
++
++    fun root(): File = embeddedBase?.let { File(it, "files/$FOLDER") } ?: sharedRoot()
++
++    // Reports guest-visible access; this does not grant Android permissions.
++    fun isAvailable(): Boolean = embeddedBase != null || Environment.isExternalStorageManager()
+
+     /** The guest's external tree, the stand-in for Android/data on the shared storage. */
+     fun dataDir(packageName: String): File = File(root(), "android/data/$packageName")
+
+@@ -53,9 +72,10 @@
+
+     private fun externalDir(packageName: String): File = File(dataDir(packageName), "external")
+
+     /** The guest's expansion files, the stand-in for Android/obb. */
+-    fun obbDir(packageName: String): File = File(root(), "android/obb/$packageName")
++    fun obbDir(packageName: String): File = embeddedBase?.let { File(it, "obb") }
++        ?: File(root(), "android/obb/$packageName")
+
+     private val DATA_FOLDERS = listOf("files", "cache", "databases", "shared_prefs")
+
+     /**

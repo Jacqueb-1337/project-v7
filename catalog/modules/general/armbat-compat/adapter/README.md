@@ -55,3 +55,11 @@ Apply `patches/0004-remove-unsafe-draw-diagnostics.patch` after 0003.
 It removes the diagnostic framebuffer-state query from indexed draws,
 which otherwise called a GLES2-only entry point on GLES1 contexts.
 The GLES2 shader-input validation remains unchanged.
+
+## Private storage for PV7 wrappers
+
+Apply patch 0005 after the runtime integration patches. Generated PV7 apps
+use their own GuestSharedStorage/files/armbat directory for guest files and
+saves and the existing private GuestSharedStorage/obb folder for expansion
+files. Standalone ARMbat still uses its shared library. No existing save
+directories are moved or deleted.
