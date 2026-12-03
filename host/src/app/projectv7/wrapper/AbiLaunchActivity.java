@@ -24,7 +24,8 @@ public final class AbiLaunchActivity extends Activity {
             }
             ComponentName component = new ComponentName(getPackageName(), target);
             getPackageManager().getActivityInfo(component, 0);
-            Intent launch = new Intent(getIntent()).setComponent(component);
+            // Launcher task flags belong to this entry point, not the game activity.
+            Intent launch = new Intent(getIntent()).setComponent(component).setFlags(0);
             startActivity(launch);
             finish();
         } catch (PackageManager.NameNotFoundException | RuntimeException failure) {
