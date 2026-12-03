@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-03T06:12:50",
-  "description": "- Fixed the universal APK launcher forwarding Android task flags to the game activity, which could keep games from opening or resuming.\n- Verified Cops N Robbers cold launch, background and resume, and Supervisor settings on Android ARM64.\n\nUpdate the patcher and repatch existing universal APKs to pick up the fix.",
-  "download_url": "https://github.com/Jacqueb-1337/project-v7/releases/download/v1.50.1/project-v7-patcher-1.50.1.apk",
-  "signature_download_url": "https://github.com/Jacqueb-1337/project-v7/releases/download/v1.50.1/project-v7-patcher-1.50.1.apk.asc",
-  "version": "1.50.1"
+  "created_at": "2026-12-03T22:04:46",
+  "description": "- Cancel active game touches when focus is lost so controls do not stay stuck.\n- Clean up stale Supervisor notifications when the game closes.\n- Update CNR Compatibility to 1.0.13 with CNRMod 4.2.66 and Mod Manager 1.6.15.\n\nUpdate the patcher and repatch existing games to pick up the host changes. This release was built and signed but was not runtime-tested.",
+  "download_url": "https://github.com/Jacqueb-1337/project-v7/releases/download/v1.50.2/project-v7-patcher-1.50.2.apk",
+  "signature_download_url": "https://github.com/Jacqueb-1337/project-v7/releases/download/v1.50.2/project-v7-patcher-1.50.2.apk.asc",
+  "version": "1.50.2"
 }

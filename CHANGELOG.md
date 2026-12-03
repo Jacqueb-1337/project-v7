@@ -1,3 +1,11 @@
+# [1.50.2](https://github.com/Jacqueb-1337/project-v7/compare/v1.50.1...v1.50.2) (2026-12-03)
+
+- Cancel active game touches when focus is lost so controls do not stay stuck.
+- Clean up stale Supervisor notifications when the game closes.
+- Update CNR Compatibility to 1.0.13 with CNRMod 4.2.66 and Mod Manager 1.6.15.
+
+Update the patcher and repatch existing games to pick up the host changes. This release was built and signed but was not runtime-tested.
+
 # [1.50.1](https://github.com/Jacqueb-1337/project-v7/compare/v1.50.0...v1.50.1) (2026-12-03)
 
 - Fixed the universal APK launcher forwarding Android task flags to the game activity, which could keep games from opening or resuming.
