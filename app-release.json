@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-03T05:03:57",
-  "description": "- **ARMbat display:** Matches the current display by default. Choose classic, 720p, 1080p, or a custom size in Supervisor and relaunch to apply.\n- **Module settings:** Selected modules can declare and register Supervisor controls. Adding a new control no longer needs a patcher update; repatch the game with the updated module.\n- **Minecraft Pocket Edition 0.9.0:** Official playable catalog entry with ARMbat, private world storage, and tested LAN play.\n- **Android Files:** Each patched game uses its own storage label. Updating an existing label requires repatching; save paths and provider IDs are unchanged.",
-  "download_url": "https://github.com/Jacqueb-1337/project-v7/releases/download/v1.50.0/project-v7-patcher-1.50.0.apk",
-  "signature_download_url": "https://github.com/Jacqueb-1337/project-v7/releases/download/v1.50.0/project-v7-patcher-1.50.0.apk.asc",
-  "version": "1.50.0"
+  "created_at": "2026-12-03T06:12:50",
+  "description": "- Fixed the universal APK launcher forwarding Android task flags to the game activity, which could keep games from opening or resuming.\n- Verified Cops N Robbers cold launch, background and resume, and Supervisor settings on Android ARM64.\n\nUpdate the patcher and repatch existing universal APKs to pick up the fix.",
+  "download_url": "https://github.com/Jacqueb-1337/project-v7/releases/download/v1.50.1/project-v7-patcher-1.50.1.apk",
+  "signature_download_url": "https://github.com/Jacqueb-1337/project-v7/releases/download/v1.50.1/project-v7-patcher-1.50.1.apk.asc",
+  "version": "1.50.1"
 }

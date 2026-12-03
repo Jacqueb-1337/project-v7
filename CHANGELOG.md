@@ -1,3 +1,10 @@
+# [1.50.1](https://github.com/Jacqueb-1337/project-v7/compare/v1.50.0...v1.50.1) (2026-12-03)
+
+- Fixed the universal APK launcher forwarding Android task flags to the game activity, which could keep games from opening or resuming.
+- Verified Cops N Robbers cold launch, background and resume, and Supervisor settings on Android ARM64.
+
+Update the patcher and repatch existing universal APKs to pick up the fix.
+
 # [1.50.0](https://github.com/Jacqueb-1337/project-v7/compare/v1.49.0...v1.50.0) (2026-12-02)
 
 - **ARMbat display:** Matches the current display by default. Choose classic, 720p, 1080p, or a custom size in Supervisor and relaunch to apply.
