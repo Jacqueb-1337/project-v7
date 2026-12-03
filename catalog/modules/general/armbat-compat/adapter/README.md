@@ -39,3 +39,12 @@ storage. It does not copy ARM32 libraries into the Android host loader.
 Apply this patch in the disposable ARMbat build checkout before building
 its Android classes. Replace the matching module DEX files together
 after verifying guests can start and call their native libraries.
+
+## ARMbat 0.3.7 runtime
+
+The released runtime was built from ARMbat revision
+`cd8aa37bfc243ec54274f57b70b1607cfedc0193` with
+`patches/0003-armbat-runtime-integration.patch`. Apply that snapshot to
+a clean checkout on its own. It contains the runtime changes used for the
+PV7 guest launcher, storage fallback, Supervisor fault reporting, and GLES
+array validation in this build.

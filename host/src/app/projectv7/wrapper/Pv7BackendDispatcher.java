@@ -47,6 +47,11 @@ public final class Pv7BackendDispatcher {
                         "dispatchTouch", Activity.class, android.view.MotionEvent.class));
             }
             host.setModuleLauncher(launcher);
+            try {
+                launcherClass.getMethod("enableSupervisor").invoke(launcher);
+            } catch (NoSuchMethodException olderBackend) {
+                // Existing module versions are still supported.
+            }
             launcherClass.getMethod("launch", String.class, callbackType)
                     .invoke(launcher, guest.getAbsolutePath(), callback);
             return true;

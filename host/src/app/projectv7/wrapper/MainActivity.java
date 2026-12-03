@@ -115,6 +115,34 @@ public final class MainActivity extends Activity {
     private boolean moduleBackend;
     private Object moduleLauncher;
     private boolean modulePaused;
+    private String moduleFault;
+    private boolean moduleFaultProbeUnavailable;
+    private Button moduleRestartAction, moduleCopyAction;
+
+    private void pollModuleFault() {
+        if (moduleLauncher == null || moduleFault != null || moduleFaultProbeUnavailable) return;
+        try {
+            Object reason = moduleLauncher.getClass().getMethod("supervisorFault").invoke(moduleLauncher);
+            if (reason == null || reason.toString().isEmpty()) return;
+            moduleFault = reason.toString();
+            modulePaused = true;
+            supervisor.removeCallbacks(moduleStartupTimeout);
+            if (performanceOverlay != null) performanceOverlay.stop();
+            moduleStatus.setText("PV7 supervisor: Guest crashed\nGuest paused");
+            moduleSpinner.setVisibility(View.GONE);
+            moduleRestartAction.setVisibility(View.VISIBLE);
+            moduleCopyAction.setVisibility(View.VISIBLE);
+            moduleSplash.setVisibility(View.VISIBLE);
+            moduleSplash.bringToFront();
+            updateSupervisorNotification(true);
+            Log.e("PV7HOST", "Module guest crashed: " + moduleFault);
+        } catch (NoSuchMethodException olderBackend) {
+            moduleFaultProbeUnavailable = true;
+        } catch (ReflectiveOperationException failure) {
+            Log.w("PV7HOST", "Backend supervisor probe failed", failure);
+            moduleFaultProbeUnavailable = true;
+        }
+    }
     private static final String PAUSE_ON_FOCUS_LOSS = "pause_on_focus_loss";
 
     void setModuleLauncher(Object launcher) {
@@ -129,6 +157,7 @@ public final class MainActivity extends Activity {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
+        if (moduleBackend && moduleFault != null) return super.dispatchTouchEvent(event);
         if (moduleBackend && moduleContentAttached && moduleInputAdapter != null) {
             try {
                 if (Boolean.TRUE.equals(moduleInputAdapter.invoke(null, this, event))) return true;
@@ -172,7 +201,7 @@ public final class MainActivity extends Activity {
     }
 
     private void updateModuleFocus() {
-        if (moduleLauncher == null || !moduleContentAttached) return;
+        if (moduleLauncher == null || !moduleContentAttached || moduleFault != null) return;
         boolean paused = pauseOnFocusLoss() && (!activityResumed || !hasWindowFocus());
         if (modulePaused == paused) return;
         String method = paused ? "pause" : "resume";
@@ -347,7 +376,9 @@ public final class MainActivity extends Activity {
     private boolean moduleLaunchStarted;
     private final Runnable moduleOverlayTick = new Runnable() {
         @Override public void run() {
-            if (!activityResumed || isFinishing() || isDestroyed() || performanceOverlay == null) return;
+            if (!activityResumed || isFinishing() || isDestroyed()) return;
+            pollModuleFault();
+            if (moduleFault != null || performanceOverlay == null) return;
             android.view.View content = findViewById(android.R.id.content);
             performanceOverlay.update(-1, 0, 0, content != null && moduleContentAttached);
             supervisor.postDelayed(this, 1000);
@@ -369,7 +400,7 @@ public final class MainActivity extends Activity {
     @Override
     public void onContentChanged() {
         super.onContentChanged();
-        if (!moduleBackend || moduleStatus == null) return;
+        if (!moduleBackend || moduleStatus == null || moduleFault != null) return;
         android.view.ViewGroup content = findViewById(android.R.id.content);
         if (content != null && content.getChildCount() > 0) {
             moduleContentAttached = true;
@@ -382,7 +413,7 @@ public final class MainActivity extends Activity {
 
     void onModuleStage(String stage) {
         runOnUiThread(() -> {
-            if (isDestroyed() || isFinishing() || moduleStatus == null || moduleContentAttached) return;
+            if (isDestroyed() || isFinishing() || moduleStatus == null || moduleContentAttached || moduleFault != null) return;
             if ("READY".equals(stage)) {
                 supervisor.removeCallbacks(moduleStartupTimeout);
                 moduleSplash.setVisibility(View.GONE);
@@ -399,6 +430,7 @@ public final class MainActivity extends Activity {
     private void showModuleStartup() {
         moduleSplash = new LinearLayout(this);
         moduleSplash.setOrientation(LinearLayout.VERTICAL);
+        moduleSplash.setClickable(true);
         moduleSplash.setGravity(Gravity.CENTER);
         moduleSplash.setPadding(dp(24), dp(16), dp(24), dp(16));
         moduleSplash.setBackgroundColor(0xff000000);
@@ -416,6 +448,21 @@ public final class MainActivity extends Activity {
         configure.setText("Pause & configure");
         configure.setOnClickListener(v -> showModuleSettings());
         moduleSplash.addView(configure);
+        moduleRestartAction = new Button(this);
+        moduleRestartAction.setText("Restart guest");
+        moduleRestartAction.setVisibility(View.GONE);
+        moduleRestartAction.setOnClickListener(v -> restartGuestProcess("module guest crash"));
+        moduleSplash.addView(moduleRestartAction);
+        moduleCopyAction = new Button(this);
+        moduleCopyAction.setText("Copy error report");
+        moduleCopyAction.setVisibility(View.GONE);
+        moduleCopyAction.setOnClickListener(v -> {
+            android.content.ClipboardManager clipboard = (android.content.ClipboardManager)
+                    getSystemService(CLIPBOARD_SERVICE);
+            if (clipboard != null) clipboard.setPrimaryClip(android.content.ClipData.newPlainText(
+                    "PV7 guest crash", moduleFault));
+        });
+        moduleSplash.addView(moduleCopyAction);
         ((android.view.ViewGroup) getWindow().getDecorView()).addView(moduleSplash,
                 new FrameLayout.LayoutParams(-1, -1));
         onModuleStage("Starting guest");
@@ -782,7 +829,8 @@ public final class MainActivity extends Activity {
                 ? new Notification.Builder(this, SUPERVISOR_CHANNEL) : new Notification.Builder(this);
             builder.setSmallIcon(android.R.drawable.ic_media_play)
                 .setContentTitle(getApplicationInfo().loadLabel(getPackageManager()))
-                .setContentText(paused ? "PV7 guest paused · tap to resume" : "PV7 supervisor active")
+                .setContentText(moduleFault != null ? "PV7 guest crashed · paused" :
+                        paused ? "PV7 guest paused · tap to resume" : "PV7 supervisor active")
                 .setContentIntent(tap).setOngoing(true).setOnlyAlertOnce(true)
                 .setShowWhen(false).setPriority(Notification.PRIORITY_LOW);
             if (moduleBackend) {
@@ -1260,15 +1308,23 @@ public final class MainActivity extends Activity {
         if (restartingGuest || isFinishing() || obbImportWorker!=null || choosingObb) return;
         restartingGuest = true;
         if(storageCard!=null)storageCard.setVisibility(View.GONE);
-        startupStageCaption.setVisibility(View.GONE);
+        if(startupStageCaption!=null)startupStageCaption.setVisibility(View.GONE);
         if(recoveryBanner!=null)recoveryBanner.setVisibility(View.GONE);
         if(performanceOverlay!=null)performanceOverlay.stop();
         supervisor.removeCallbacksAndMessages(null);
-        guestOverlay.setVisibility(View.VISIBLE);
-        guestStatus.setText("Restarting guest...");
-        guestStatus.setVisibility(View.VISIBLE);
-        guestSpinner.setVisibility(View.VISIBLE);
-        guestAction.setVisibility(View.GONE);
+        if (moduleBackend) {
+            moduleSplash.setVisibility(View.VISIBLE);
+            moduleStatus.setText("Restarting guest...");
+            moduleSpinner.setVisibility(View.VISIBLE);
+            moduleRestartAction.setVisibility(View.GONE);
+            moduleCopyAction.setVisibility(View.GONE);
+        } else {
+            guestOverlay.setVisibility(View.VISIBLE);
+            guestStatus.setText("Restarting guest...");
+            guestStatus.setVisibility(View.VISIBLE);
+            guestSpinner.setVisibility(View.VISIBLE);
+            guestAction.setVisibility(View.GONE);
+        }
         Log.i("PV7HOST", "PV7LIFE restart requested: " + reason);
         try {
             Intent intent = new Intent(this, GuestRestartActivity.class);
@@ -1289,6 +1345,13 @@ public final class MainActivity extends Activity {
             restartingGuest = false;
             showingRecovery = false;
             Log.e("PV7HOST", "Could not launch guest recovery activity", failure);
+            if (moduleBackend) {
+                moduleStatus.setText("PV7 supervisor: Could not restart guest");
+                moduleSpinner.setVisibility(View.GONE);
+                moduleRestartAction.setVisibility(View.VISIBLE);
+                moduleCopyAction.setVisibility(View.VISIBLE);
+                return;
+            }
             if(storageRecoveryActive){
                 guestOverlay.setVisibility(View.GONE);
                 storageCard.setVisibility(View.VISIBLE);

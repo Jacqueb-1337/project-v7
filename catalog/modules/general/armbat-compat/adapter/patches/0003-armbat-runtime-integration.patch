@@ -1,0 +1,933 @@
+diff --git a/app/src/main/java/dev/armbat/ApkResources.kt b/app/src/main/java/dev/armbat/ApkResources.kt
+index a04d244..7ad2272 100644
+--- a/app/src/main/java/dev/armbat/ApkResources.kt
++++ b/app/src/main/java/dev/armbat/ApkResources.kt
+@@ -29,27 +29,34 @@ object ApkResources {
+     private const val FRAMEWORK_RESOURCES = "/system/framework/framework-res.apk"
+ 
+     fun of(context: Context, path: String, screen: Screen? = null): Resources? = runCatching {
+-        val constructor = AssetManager::class.java.getDeclaredConstructor()
+-        constructor.isAccessible = true
+-        val assets = constructor.newInstance() as AssetManager
+-        val addAssetPath = AssetManager::class.java
+-            .getDeclaredMethod("addAssetPath", String::class.java)
+-        addAssetPath.isAccessible = true
+-        // The framework goes in first: the archive's own resources are an
+-        // overlay on top of it, and a reference the archive does not define
+-        // has to fall through to the platform's copy.
+-        addAssetPath.invoke(assets, FRAMEWORK_RESOURCES)
+-        val cookie = addAssetPath.invoke(assets, path) as Int
+-        if (cookie == 0) {
+-            return@runCatching null
++        // Prefer the public archive-resource API. Hidden AssetManager methods
++        // can be denied in a signed, non-debuggable host on newer Android.
++        val assets = runCatching {
++            val info = context.packageManager.getPackageArchiveInfo(path, 0)
++                ?.applicationInfo ?: error("Cannot parse guest resource archive")
++            info.sourceDir = path
++            info.publicSourceDir = path
++            context.packageManager.getResourcesForApplication(info).assets
++        }.getOrElse {
++            legacyAssets(path)
++        }
++        // Never silently substitute the wrapper's assets for a guest's.
++        // Validate a real asset from the archive before constructing Resources.
++        java.util.zip.ZipFile(path).use { zip ->
++            val entries = zip.entries()
++            while (entries.hasMoreElements()) {
++                val entry = entries.nextElement()
++                if (!entry.isDirectory && entry.name.startsWith("assets/")) {
++                    val relative = entry.name.removePrefix("assets/")
++                    zip.getInputStream(entry).use { expected ->
++                        assets.open(relative).use { actual ->
++                            check(expected.read() == actual.read()) { "Guest asset mismatch: $relative" }
++                        }
++                    }
++                    break
++                }
++            }
+         }
+-        // The archive is told how big its screen is, and it answers from these
+-        // metrics: an engine there reads the display size to map a touch into
+-        // its own canvas and to lay its menus out in dp. The panel's metrics
+-        // answer for a screen the guest never draws on -- 2772x1272 at the
+-        // panel's density -- so a 1280x720 surface got touches scaled for a
+-        // canvas nearly twice as wide, and every touch landed short of its
+-        // target.
+         val metrics = DisplayMetrics()
+         val configuration = Configuration(context.resources.configuration)
+         if (screen == null) {
+@@ -103,7 +110,25 @@ object ApkResources {
+             resources.displayMetrics.heightPixels = screen.height
+         }
+         resources
+-    }.getOrNull()
++    }.onFailure { android.util.Log.e("Armbat", "Guest resource archive failed: $path", it) }.getOrNull()
++
++    private fun legacyAssets(path: String): AssetManager {
++        val constructor = AssetManager::class.java.getDeclaredConstructor()
++        constructor.isAccessible = true
++        val assets = constructor.newInstance() as AssetManager
++        val addAssetPath = AssetManager::class.java
++            .getDeclaredMethod("addAssetPath", String::class.java)
++        addAssetPath.isAccessible = true
++        // The framework goes in first: the archive's own resources are an
++        // overlay on top of it, and a reference the archive does not define
++        // has to fall through to the platform's copy.
++        addAssetPath.invoke(assets, FRAMEWORK_RESOURCES)
++        val cookie = addAssetPath.invoke(assets, path) as Int
++        if (cookie == 0) {
++            error("Cannot add guest APK asset path")
++        }
++        return assets
++    }
+ 
+     /** The virtual screen a guest draws into, in its own pixels and density. */
+     data class Screen(val width: Int, val height: Int, val densityDpi: Int)
+diff --git a/app/src/main/java/dev/armbat/GuestLauncher.kt b/app/src/main/java/dev/armbat/GuestLauncher.kt
+index f87df92..0e55ec6 100644
+--- a/app/src/main/java/dev/armbat/GuestLauncher.kt
++++ b/app/src/main/java/dev/armbat/GuestLauncher.kt
+@@ -69,6 +69,10 @@ import kotlin.math.min
+  * them.
+  */
+ class GuestLauncher(private val host: Activity) {
++    // Optional contract used by PV7's backend-independent supervisor.
++    fun enableSupervisor() = GuestNatives.enableSupervisor()
++    fun supervisorFault(): String? = GuestNatives.supervisorFault()
++
+ 
+     /**
+      * DexClassLoader over the archive's dex files, plus the archive itself as a
+@@ -1060,7 +1064,8 @@ class GuestLauncher(private val host: Activity) {
+         val refreshRate = guestRefreshRate(GuestScreen.refreshRate(host, archivePackage))
+         val screen = ApkResources.Screen(virtualWidth, virtualHeight, densityDpi)
+         stage(LaunchStage.RESOURCES)
+-        val resources = ApkResources.of(host, apkPath, screen) ?: host.resources
++        val resources = ApkResources.of(host, apkPath, screen)
++            ?: error("Guest resource archive could not be opened")
+         val archiveInfo = runCatching {
+             host.packageManager.getPackageArchiveInfo(
+                 apkPath,
+@@ -1221,6 +1226,7 @@ class GuestLauncher(private val host: Activity) {
+         // runtime answers /data/data/<package> and /sdcard/Android/{data,obb}/
+         // <package> from them, and /sdcard in general from the container's own
+         // folder, which is the root its Java half sees.
++        GuestNatives.setArchiveAssets(prepared.resources.assets)
+         GuestNatives.loadArchive(
+             prepared.apkPath,
+             host.codeCacheDir.absolutePath,
+diff --git a/app/src/main/java/dev/armbat/GuestNatives.kt b/app/src/main/java/dev/armbat/GuestNatives.kt
+index 0ca2f4f..f5c8067 100644
+--- a/app/src/main/java/dev/armbat/GuestNatives.kt
++++ b/app/src/main/java/dev/armbat/GuestNatives.kt
+@@ -47,6 +47,9 @@ internal object GuestNatives {
+      * the only one that can resolve their names, so it is passed along.
+      */
+     external fun registerNatives(loader: ClassLoader): String
++    external fun setArchiveAssets(assets: android.content.res.AssetManager)
++    external fun enableSupervisor()
++    external fun supervisorFault(): String?
+ 
+     /**
+      * Answers, instead of running, the native methods of the libraries whose
+diff --git a/runtime/include/armbat/a32_machine.h b/runtime/include/armbat/a32_machine.h
+index 636b8b1..6826dfe 100644
+--- a/runtime/include/armbat/a32_machine.h
++++ b/runtime/include/armbat/a32_machine.h
+@@ -17,6 +17,11 @@ class ExclusiveMonitor;
+ 
+ namespace armbat {
+ 
++// Opt-in process-wide fatal guest state for an embedding supervisor.
++void EnableGuestSupervisor();
++std::string GuestSupervisorFault();
++
++
+ // Thin owning wrapper around dynarmic's A32 JIT. Everything 32-bit stays on the
+ // guest side; the only host-visible state is the register file and the arena.
+ class A32Machine {
+diff --git a/runtime/src/cpu/a32_machine.cpp b/runtime/src/cpu/a32_machine.cpp
+index c079e91..beb8e7f 100644
+--- a/runtime/src/cpu/a32_machine.cpp
++++ b/runtime/src/cpu/a32_machine.cpp
+@@ -28,6 +28,29 @@
+ 
+ namespace armbat {
+ namespace {
++std::atomic<bool> supervisor_enabled{false};
++std::atomic<bool> supervisor_faulted{false};
++std::mutex supervisor_fault_mutex;
++std::string supervisor_fault;
++void RecordSupervisorFault(const std::string& reason) {
++    if (!supervisor_enabled.load(std::memory_order_acquire)) return;
++    const std::lock_guard lock(supervisor_fault_mutex);
++    if (supervisor_faulted.load(std::memory_order_relaxed)) return;
++    supervisor_fault = reason;
++    supervisor_faulted.store(true, std::memory_order_release);
++}
++}
++void EnableGuestSupervisor() {
++    const std::lock_guard lock(supervisor_fault_mutex);
++    supervisor_fault.clear();
++    supervisor_faulted.store(false, std::memory_order_release);
++    supervisor_enabled.store(true, std::memory_order_release);
++}
++std::string GuestSupervisorFault() {
++    const std::lock_guard lock(supervisor_fault_mutex);
++    return supervisor_fault;
++}
++namespace {
+ 
+ using Dynarmic::A32::CoprocReg;
+ using Dynarmic::A32::VAddr;
+@@ -533,6 +556,12 @@ private:
+         if (first) {
+             error_ = text;
+         }
++        // Guest-handled signals and intentional tick budgets are not crashes.
++        if (text.starts_with("interpreter fallback") ||
++            text.starts_with("unhandled SVC") ||
++            text.starts_with("guest exception")) {
++            RecordSupervisorFault(text);
++        }
+         // Every error is printed, not only the first: an "unhandled SVC" that
+         // ends a run after an earlier fault used to be dropped here, and the
+         // line that explains the run was the one that never appeared.
+@@ -860,6 +889,10 @@ struct A32Machine::Impl {
+         // the answer it would eventually give.
+         int delivered = 0;
+         for (;;) {
++            if (supervisor_faulted.load(std::memory_order_acquire)) {
++                halt_reason = HaltReason::UserDefined3;
++                break;
++            }
+             std::uint64_t slice = kSliceTicks;
+             if (budget != kNoBudget) {
+                 const std::uint64_t used = source->RetiredTicks() - started;
+@@ -899,6 +932,8 @@ struct A32Machine::Impl {
+                 // Report through the callbacks of the Jit that faulted: the pc
+                 // and the register file in the report are that run's.
+                 source->NoteError(DescribeFault(failed));
++                RecordSupervisorFault(source->Error() + "\nPC: " +
++                    DescribeGuestAddress(target.Regs()[15]));
+                 break;
+             }
+             if ((static_cast<std::uint32_t>(halt_reason) &
+diff --git a/runtime/src/hle/guest_android.cpp b/runtime/src/hle/guest_android.cpp
+index d6c781e..371b683 100644
+--- a/runtime/src/hle/guest_android.cpp
++++ b/runtime/src/hle/guest_android.cpp
+@@ -190,6 +190,9 @@ struct ManagerEntry {
+ };
+ 
+ std::vector<ManagerEntry> g_managers;
++std::atomic<AAssetManager*> g_archive_assets{nullptr};
++// The Java reference is deliberately held for the one archive's process lifetime.
++jobject g_archive_assets_ref = nullptr;
+ 
+ // Every asset entry point can be reached from any guest thread at once: the
+ // engine reads resource packs on a pool of its own. The vectors here are shared
+@@ -863,6 +866,17 @@ void DetachGuestLooperSource(std::uint32_t fd) {
+     }
+ }
+ 
++extern "C" JNIEXPORT void JNICALL
++Java_dev_armbat_GuestNatives_setArchiveAssets(JNIEnv* env, jobject, jobject assets) {
++    if (!assets) return;
++    if (g_archive_assets_ref) env->DeleteGlobalRef(g_archive_assets_ref);
++    g_archive_assets_ref = env->NewGlobalRef(assets);
++    auto* manager = AAssetManager_fromJava(env, g_archive_assets_ref);
++    g_archive_assets.store(manager, std::memory_order_release);
++    ARMBAT_LOG_INFO("Armbat", "asset: registered authoritative archive manager %s",
++                    manager ? "ready" : "unavailable");
++}
++
+ void RegisterAndroidFunctions(HleRegistry& registry) {
+     // ---- AAssetManager ----------------------------------------------------
+     //
+@@ -889,7 +903,7 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
+                                            ? AAssetManager_fromJava(env, java_manager)
+                                            : nullptr;
+         if (manager == nullptr) {
+-            Log("asset: AAssetManager_fromJava failed");
++            ARMBAT_LOG_WARN("Armbat", "asset: AAssetManager_fromJava failed (object=%u)", object);
+             call.Return(0);
+             return;
+         }
+@@ -912,10 +926,20 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
+         // biggest asset in the archive must not stop every other thread's read.
+         // The platform reads the archive with pread, so the descriptor's position
+         // is not shared state either.
+-        AAsset* const opened =
++        AAsset* opened =
+             manager != nullptr
+                 ? AAssetManager_open(manager, name.c_str(), static_cast<int>(call.Arg(2)))
+                 : nullptr;
++        // A guest's Java SDK may pass the wrapper/application AssetManager.
++        // Only relative APK assets are eligible for the authoritative archive
++        // fallback; filesystem paths and optional probes retain their semantics.
++        auto* archive = g_archive_assets.load(std::memory_order_acquire);
++        if (!opened && archive && archive != manager && !name.empty() && name[0] != '/') {
++            opened = AAssetManager_open(archive, name.c_str(), static_cast<int>(call.Arg(2)));
++            if (opened && LogAllowed("archive-fallback", 20)) {
++                ARMBAT_LOG_INFO("Armbat", "asset: recovered from archive %s", name.c_str());
++            }
++        }
+         if (opened == nullptr) {
+             // Distinct names only: the engine probes the same optional files
+             // (import locks, saved manifests, upgrade reports) in every pack, so
+@@ -928,7 +952,7 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
+                 first = missing.size() < 200 && missing.insert(name).second;
+             }
+             if (first) {
+-                Log("asset: cannot open " + name);
++                ARMBAT_LOG_WARN("Armbat", "asset: cannot open %s (manager=%u)", name.c_str(), call.Arg(0));
+             }
+             call.Return(0);
+             return;
+@@ -1240,7 +1264,17 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
+             return;
+         }
+         AssetDir dir;
+-        dir.dir = AAssetManager_openDir(manager, name.c_str());
++        auto* archive = g_archive_assets.load(std::memory_order_acquire);
++        if (archive && archive != manager && (name.empty() || name[0] != '/')) {
++            dir.dir = AAssetManager_openDir(archive, name.c_str());
++            if (dir.dir && AAssetDir_getNextFileName(dir.dir)) {
++                AAssetDir_rewind(dir.dir);
++            } else if (dir.dir) {
++                AAssetDir_close(dir.dir);
++                dir.dir = nullptr;
++            }
++        }
++        if (!dir.dir) dir.dir = AAssetManager_openDir(manager, name.c_str());
+         const std::lock_guard table(g_asset_mutex);
+         g_asset_dirs.push_back(dir);
+         call.Return(static_cast<std::uint32_t>(g_asset_dirs.size()));
+@@ -1831,13 +1865,11 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
+         using Function = void* (*)(void*, void*, void*, const int*);
+         const auto function = reinterpret_cast<Function>(EglSymbol("eglCreateContext"));
+         std::vector<std::int32_t> attribs = ReadInts(call, call.Arg(3), 64);
+-        // The container forwards GLES 2.0 only: ask for a 2.0 context even when
+-        // the guest would prefer a newer one, so the driver never hands back a
+-        // context whose ES3 entry points we cannot serve.
+-        for (std::size_t i = 0; i + 1 < attribs.size(); i += 2) {
+-            if (attribs[i] == 0x3098 /* EGL_CONTEXT_CLIENT_VERSION */ && attribs[i + 1] > 2) {
+-                attribs[i + 1] = 2;
+-            }
++        // The current HLE implements ES3 entry points. Preserve the guest's
++        // requested context version instead of forcing it down to ES2.
++        int requested_version = 1;
++        for (std::size_t i = 0; i + 1 < attribs.size() && attribs[i] != 0x3038; i += 2) {
++            if (attribs[i] == 0x3098) requested_version = attribs[i + 1];
+         }
+         std::string attrib_text;
+         for (const std::int32_t value : attribs) {
+@@ -1849,6 +1881,7 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
+                                        LookupHostHandle(call.Arg(2)), attribs.data())
+                             : nullptr;
+         const std::uint32_t handle = RegisterHostHandle(context);
++        ARMBAT_LOG_INFO("Armbat", "gfx: context requested ES%d handle=%u", requested_version, handle);
+         Log("eglCreateContext(display=" + std::to_string(call.Arg(0)) + " config=" +
+             std::to_string(call.Arg(1)) + " share=" + std::to_string(call.Arg(2)) +
+             ") -> " + std::to_string(handle) + " attribs:" + attrib_text);
+@@ -1899,10 +1932,36 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
+     registry.Add("eglSwapBuffers", [](HleCall& call) {
+         using Function = int (*)(void*, void*);
+         const auto function = reinterpret_cast<Function>(EglSymbol("eglSwapBuffers"));
++        // Sample the actual default framebuffer before presentation, to
++        // distinguish guest rendering failure from Android composition.
++        static std::atomic<unsigned> frame{0};
++        const unsigned index = ++frame;
++        if (index == 1 || index == 60 || index == 180) {
++            using GetInt = void (*)(unsigned, int*);
++            using Read = void (*)(int,int,int,int,unsigned,unsigned,void*);
++            using Bind = void (*)(unsigned,unsigned);
++            static void* gl = dlopen("libGLESv2.so", RTLD_NOW | RTLD_LOCAL);
++            const auto get = reinterpret_cast<GetInt>(gl ? dlsym(gl,"glGetIntegerv") : nullptr);
++            const auto read = reinterpret_cast<Read>(gl ? dlsym(gl,"glReadPixels") : nullptr);
++            const auto bind = reinterpret_cast<Bind>(gl ? dlsym(gl,"glBindFramebuffer") : nullptr);
++            if (get && read && bind) {
++                int fbo = 0, viewport[4]{};
++                get(0x8ca6,&fbo);
++                get(0x0ba2,viewport);
++                if (fbo == 0 && viewport[2] > 0 && viewport[3] > 0) {
++                    unsigned char pixel[4]{};
++                    read(viewport[0]+viewport[2]/2,viewport[1]+viewport[3]/2,1,1,0x1908,0x1401,pixel);
++                    ARMBAT_LOG_INFO("Armbat", "gfx: frame %u viewport=%dx%d center RGBA=%u,%u,%u,%u", index,viewport[2],viewport[3],pixel[0],pixel[1],pixel[2],pixel[3]);
++                } else {
++                    ARMBAT_LOG_INFO("Armbat", "gfx: frame %u draw fbo=%d viewport=%dx%d",index,fbo,viewport[2],viewport[3]);
++                }
++            }
++        }
+         const int result = function != nullptr
+                                ? function(LookupHostHandle(call.Arg(0)),
+                                           LookupHostHandle(call.Arg(1)))
+                                : 0;
++        if (index <= 3 || result == 0) ARMBAT_LOG_INFO("Armbat", "gfx: swap frame %u result=%d", index,result);
+         call.Return(static_cast<std::uint32_t>(result));
+     });
+     registry.Add("eglSwapInterval", [](HleCall& call) {
+diff --git a/runtime/src/hle/guest_gles.cpp b/runtime/src/hle/guest_gles.cpp
+index 7cffa49..f74ff47 100644
+--- a/runtime/src/hle/guest_gles.cpp
++++ b/runtime/src/hle/guest_gles.cpp
+@@ -500,6 +500,13 @@ struct GlesState {
+         int stride = 0;
+     };
+     std::array<ClientArray, 16> attribs{};
++    struct VertexState {
++        std::array<ClientArray, 16> attribs{};
++    };
++    // VAOs are context-local objects, not share-group objects.
++    void* vertex_context = nullptr;
++    unsigned vertex_array = 0;
++    std::unordered_map<void*, std::unordered_map<unsigned, VertexState>> vertex_states;
+     ClientArray legacy_vertex;
+     ClientArray legacy_color;
+     ClientArray legacy_normal;
+@@ -514,6 +521,43 @@ struct GlesState {
+     std::unordered_map<unsigned int, IndexMax> index_max;
+ };
+ 
++// Synchronize the guest-side safety metadata with the driver's current VAO.
++// Element bindings belong to VAOs; array-buffer binding belongs to the context.
++// Query the driver rather than trusting a possibly rejected glBind* call.
++void SyncVertexState(const std::shared_ptr<GlesState>& state) {
++    using Current = void* (*)();
++    static void* egl = dlopen("libEGL.so", RTLD_NOW | RTLD_LOCAL);
++    static const auto current = reinterpret_cast<Current>(egl ? dlsym(egl, "eglGetCurrentContext") : nullptr);
++    static const auto get = Gl<void (*)(unsigned, int*)>("glGetIntegerv");
++    if (!current || !get) return;
++    void* context = current();
++    if (!context || CurrentContextVersion() < 2) return;
++    int vao = 0, array = 0, element = 0;
++    if (CurrentContextVersion() >= 3) get(0x85b5, &vao); // GL_VERTEX_ARRAY_BINDING
++    get(0x8894, &array);
++    get(0x8895, &element);
++    const std::lock_guard lock(state->mutex);
++    if (context != state->vertex_context || static_cast<unsigned>(vao) != state->vertex_array) {
++        if (state->vertex_context) {
++            state->vertex_states[state->vertex_context][state->vertex_array].attribs = state->attribs;
++        }
++        state->vertex_context = context;
++        state->vertex_array = static_cast<unsigned>(vao);
++        state->attribs = state->vertex_states[context][state->vertex_array].attribs;
++    }
++    state->array_buffer = static_cast<unsigned>(array);
++    if (state->element_buffer != static_cast<unsigned>(element)) {
++        static std::atomic<unsigned> changes{0};
++        if (++changes <= 40) {
++            ARMBAT_LOG_INFO("Armbat", "gles: EBO transition %u -> %d context=%p vao=%d",
++                            state->element_buffer, element, context, vao);
++        }
++    }
++    state->element_buffer = static_cast<unsigned>(element);
++    state->bindings[0x8892] = state->array_buffer;
++    state->bindings[0x8893] = state->element_buffer;
++}
++
+ // Pixel store state, copied out under the state lock so a call site can compute
+ // a buffer layout without holding it.
+ struct PixelStore {
+@@ -724,12 +768,67 @@ bool HasClientArrays(const std::shared_ptr<GlesState>& state) {
+ // check belongs here, with the largest vertex index the draw can reach. Only
+ // arrays without a buffer object need it: with a buffer bound the driver reads
+ // its own memory.
++bool ShaderInputUnused(unsigned index) {
++    const auto get = Gl<void (*)(unsigned, int*)>("glGetIntegerv");
++    const auto info = Gl<void (*)(unsigned, unsigned, int*)>("glGetProgramiv");
++    const auto attrib = Gl<void (*)(unsigned, unsigned, int, int*, int*, unsigned*, char*)>("glGetActiveAttrib");
++    const auto location = Gl<int (*)(unsigned, const char*)>("glGetAttribLocation");
++    if (!get || !info || !attrib || !location) return false;
++    int program = 0, count = -1, linked = 0;
++    get(0x8b8d, &program);  // GL_CURRENT_PROGRAM
++    if (!program) return false;
++    info(program, 0x8b82, &linked);  // GL_LINK_STATUS
++    info(program, 0x8b89, &count);   // GL_ACTIVE_ATTRIBUTES
++    if (!linked || count < 0 || count > 64) return false;
++    for (int i = 0; i < count; ++i) {
++        char name[256]{};
++        int size = 0, length = 0;
++        unsigned type = 0;
++        attrib(program, i, sizeof(name), &length, &size, &type, name);
++        const int first = location(program, name);
++        if (length <= 0 || length >= 255 || first < 0 || size != 1) return false;
++        switch (type) {
++            case 0x1404: case 0x1405: case 0x1406:
++            case 0x8b50: case 0x8b51: case 0x8b52:
++            case 0x8b53: case 0x8b54: case 0x8b55:
++            case 0x8dc6: case 0x8dc7: case 0x8dc8:
++                break;
++            default:
++                return false;
++        }
++        if (static_cast<unsigned>(first) == index) return false;
++    }
++    return true;
++}
++
++class ScopedUnusedArrays {
++public:
++    ~ScopedUnusedArrays() {
++        for (unsigned i = 0; i < 16; ++i) {
++            if (mask_ & (1u << i)) enable_(i);
++        }
++    }
++
++    bool Disable(unsigned index) {
++        if (index >= 16 || !enable_ || !disable_) return false;
++        disable_(index);
++        mask_ |= 1u << index;
++        return true;
++    }
++
++private:
++    using Function = void (*)(unsigned);
++    Function enable_ = Gl<Function>("glEnableVertexAttribArray");
++    Function disable_ = Gl<Function>("glDisableVertexAttribArray");
++    unsigned mask_ = 0;
++};
++
+ bool ValidateDrawArrays(HleCall& call, const std::shared_ptr<GlesState>& state,
+-                        const char* name, std::uint64_t max_index, bool bounded) {
++                        const char* name, std::uint64_t max_index, bool bounded, ScopedUnusedArrays& unused) {
+     if (!bounded) {
+         return true;
+     }
+-    const auto check = [&](const GlesState::ClientArray& array) {
++    const auto check = [&](const GlesState::ClientArray& array, int index = -1) {
+         if (!array.enabled || array.buffer != 0 || array.size <= 0) {
+             return true;
+         }
+@@ -749,14 +848,29 @@ bool ValidateDrawArrays(HleCall& call, const std::shared_ptr<GlesState>& state,
+         }
+         const std::size_t length = static_cast<std::size_t>(end - array.pointer);
+         if (call.Mapped(array.pointer, length) == nullptr) {
++            if (index >= 0 && CurrentContextVersion() >= 2) {
++                const auto get = Gl<void (*)(unsigned, unsigned, int*)>("glGetVertexAttribiv");
++                int enabled = -1, buffer = -1;
++                if (get) {
++                    get(index, 0x8622, &enabled);  // GL_VERTEX_ATTRIB_ARRAY_ENABLED
++                    get(index, 0x889f, &buffer);   // GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING
++                }
++                static std::atomic<unsigned> reports{0};
++                if (++reports <= 16) {
++                    ARMBAT_LOG_INFO("Armbat", "gles: vertex validation attrib=%d driverEnabled=%d driverBuffer=%d",
++                                    index, enabled, buffer);
++                }
++                if (enabled == 0 || buffer > 0) return true;
++                if (enabled == 1 && buffer == 0 && ShaderInputUnused(index) && unused.Disable(index)) return true;
++            }
+             RejectBuffer(name, array.pointer, length);
+             return false;
+         }
+         return true;
+     };
+     const std::lock_guard lock(state->mutex);
+-    for (const GlesState::ClientArray& array : state->attribs) {
+-        if (!check(array)) {
++    for (std::size_t i = 0; i < state->attribs.size(); ++i) {
++        if (!check(state->attribs[i], static_cast<int>(i))) {
+             return false;
+         }
+     }
+@@ -1197,7 +1311,12 @@ void RegisterGlesFunctions(HleRegistry& registry) {
+     });
+     registry.Add("glGetError", [](HleCall& call) {
+         static const auto function = Gl<unsigned int (*)(void)>("glGetError");
+-        call.Return(function != nullptr ? function() : 0);
++        const auto error = function != nullptr ? function() : 0;
++        if (error) {
++            static std::atomic<unsigned> reported{0};
++            if (reported.fetch_add(1) < 32) ARMBAT_LOG_WARN("Armbat", "gles: guest observed GL error 0x%x",error);
++        }
++        call.Return(error);
+     });
+     registry.Add("glGetIntegerv", [](HleCall& call) {
+         static const auto function = Gl<void (*)(unsigned int, int*)>("glGetIntegerv");
+@@ -1544,6 +1663,13 @@ void RegisterGlesFunctions(HleRegistry& registry) {
+         }
+         function(count, static_cast<const unsigned int*>(names.bytes));
+     });
++    registry.Add("glBindVertexArray", [state](HleCall& call) {
++        static const auto function = Gl<void (*)(unsigned)>("glBindVertexArray");
++        if (!function) return;
++        SyncVertexState(state);
++        function(call.Arg(0));
++        SyncVertexState(state);
++    });
+     registry.Add("glBindBuffer", [state](HleCall& call) {
+         static const auto function =
+             Gl<void (*)(unsigned int, unsigned int)>("glBindBuffer");
+@@ -1563,6 +1689,15 @@ void RegisterGlesFunctions(HleRegistry& registry) {
+             }
+         }
+         if (function != nullptr) function(target, buffer);
++        if (target == 0x8892 || target == 0x8893) SyncVertexState(state);
++        if (target == 0x8893) {
++            static std::atomic<unsigned> binds{0};
++            if (++binds <= 40) {
++                const std::lock_guard lock(state->mutex);
++                ARMBAT_LOG_INFO("Armbat", "gles: index bind requested=%u actual=%u vao=%u es=%d",
++                                buffer, state->element_buffer, state->vertex_array, CurrentContextVersion());
++            }
++        }
+     });
+     registry.Add("glBufferData", [&registry, state](HleCall& call) {
+         static const auto function =
+@@ -2078,7 +2213,21 @@ void RegisterGlesFunctions(HleRegistry& registry) {
+     });
+     registry.Add("glLinkProgram", [](HleCall& call) {
+         static const auto function = Gl<void (*)(unsigned int)>("glLinkProgram");
+-        if (function != nullptr) function(call.Arg(0));
++        if (!function) return;
++        function(call.Arg(0));
++        static const auto status = Gl<void (*)(unsigned, unsigned, int*)>("glGetProgramiv");
++        static const auto info = Gl<void (*)(unsigned, int, int*, char*)>("glGetProgramInfoLog");
++        if (!status) return;
++        int linked = 0;
++        status(call.Arg(0), 0x8b82, &linked);
++        if (!linked) {
++            static std::atomic<unsigned> reported{0};
++            if (reported.fetch_add(1) < 20) {
++                char message[1024]{};
++                if (info) info(call.Arg(0), sizeof(message), nullptr, message);
++                ARMBAT_LOG_WARN("Armbat", "gles: program %u link failed: %s", call.Arg(0), message);
++            }
++        }
+     });
+     registry.Add("glValidateProgram", [](HleCall& call) {
+         static const auto function = Gl<void (*)(unsigned int)>("glValidateProgram");
+@@ -2447,6 +2596,7 @@ void RegisterGlesFunctions(HleRegistry& registry) {
+     // ---- vertex attributes and drawing -------------------------------------
+ 
+     registry.Add("glVertexAttribPointer", [state](HleCall& call) {
++        SyncVertexState(state);
+         static const auto function =
+             Gl<void (*)(unsigned int, int, unsigned int, unsigned char, int, const void*)>(
+                 "glVertexAttribPointer");
+@@ -2486,6 +2636,7 @@ void RegisterGlesFunctions(HleRegistry& registry) {
+         function(index, size, type, static_cast<unsigned char>(call.Arg(3)), stride, pointer);
+     });
+     registry.Add("glVertexAttribIPointer", [state](HleCall& call) {
++        SyncVertexState(state);
+         static const auto function =
+             Gl<void (*)(unsigned int, int, unsigned int, int, const void*)>(
+                 "glVertexAttribIPointer");
+@@ -2522,6 +2673,7 @@ void RegisterGlesFunctions(HleRegistry& registry) {
+         function(index, size, type, stride, pointer);
+     });
+     registry.Add("glEnableVertexAttribArray", [state](HleCall& call) {
++        SyncVertexState(state);
+         static const auto function =
+             Gl<void (*)(unsigned int)>("glEnableVertexAttribArray");
+         if (function != nullptr) function(call.Arg(0));
+@@ -2532,6 +2684,7 @@ void RegisterGlesFunctions(HleRegistry& registry) {
+         }
+     });
+     registry.Add("glDisableVertexAttribArray", [state](HleCall& call) {
++        SyncVertexState(state);
+         static const auto function =
+             Gl<void (*)(unsigned int)>("glDisableVertexAttribArray");
+         if (function != nullptr) function(call.Arg(0));
+@@ -2672,6 +2825,8 @@ void RegisterGlesFunctions(HleRegistry& registry) {
+         call.CopyOut(cell, &value, sizeof(value));
+     });
+     registry.Add("glDrawArrays", [state](HleCall& call) {
++        ScopedUnusedArrays unused;
++        SyncVertexState(state);
+         static const auto function =
+             Gl<void (*)(unsigned int, int, int)>("glDrawArrays");
+         if (function == nullptr) {
+@@ -2685,13 +2840,15 @@ void RegisterGlesFunctions(HleRegistry& registry) {
+         if (count > 0 && HasClientArrays(state)) {
+             const std::uint64_t max_index = static_cast<std::uint64_t>(first) +
+                                             static_cast<std::uint64_t>(count - 1);
+-            if (!ValidateDrawArrays(call, state, "glDrawArrays", max_index, true)) {
++            if (!ValidateDrawArrays(call, state, "glDrawArrays", max_index, true, unused)) {
+                 return;
+             }
+         }
+         function(call.Arg(0), first, count);
+     });
+     registry.Add("glDrawElements", [state](HleCall& call) {
++        ScopedUnusedArrays unused;
++        SyncVertexState(state);
+         static const auto function =
+             Gl<void (*)(unsigned int, int, unsigned int, const void*)>("glDrawElements");
+         if (function == nullptr) {
+@@ -2711,6 +2868,20 @@ void RegisterGlesFunctions(HleRegistry& registry) {
+             index_size != 0 ? static_cast<std::size_t>(count) * index_size : 1;
+         bool ok = true;
+         void* indices = OffsetOrPointer(call, call.Arg(3), buffer, length, "glDrawElements", &ok);
++        if (!ok) {
++            static std::atomic<unsigned> rejected{0};
++            if (++rejected <= 16) {
++                const auto get = Gl<void (*)(unsigned, int*)>("glGetIntegerv");
++                int actual = -1, vao = -1;
++                const int version = CurrentContextVersion();
++                if (get) {
++                    get(0x8895, &actual);
++                    if (version >= 3) get(0x85b5, &vao);
++                }
++                ARMBAT_LOG_INFO("Armbat", "gles: rejected index draw tracked=%u driver=%d vao=%d es=%d count=%d offset=0x%x",
++                                buffer, actual, vao, version, count, call.Arg(3));
++            }
++        }
+         if (!ok) {
+             return;
+         }
+@@ -2741,10 +2912,24 @@ void RegisterGlesFunctions(HleRegistry& registry) {
+             } else {
+                 bounded = ScanClientIndices(call, call.Arg(3), count, call.Arg(2), &max_index);
+             }
+-            if (!ValidateDrawArrays(call, state, "glDrawElements", max_index, bounded)) {
++            if (!ValidateDrawArrays(call, state, "glDrawElements", max_index, bounded, unused)) {
+                 return;
+             }
+         }
++        static std::atomic<unsigned> samples{0};
++        const unsigned sample = ++samples;
++        if (sample <= 12) {
++            static const auto get = Gl<void (*)(unsigned, int*)>("glGetIntegerv");
++            static const auto check = Gl<unsigned (*)(unsigned)>("glCheckFramebufferStatus");
++            int program=0, fbo=0, vbo=0, vao=0;
++            if (get) {
++                get(0x8b8d,&program);
++                get(0x8ca6,&fbo);
++                get(0x8894,&vbo);
++                if (CurrentContextVersion() >= 3) get(0x85b5,&vao);
++            }
++            ARMBAT_LOG_INFO("Armbat", "gles: draw %u program=%d fbo=%d status=0x%x vao=%d vbo=%d ebo=%u count=%d index=0x%x",sample,program,fbo,check?check(0x8d40):0,vao,vbo,buffer,count,call.Arg(3));
++        }
+         function(call.Arg(0), count, call.Arg(2), indices);
+     });
+ 
+@@ -2819,7 +3004,7 @@ void RegisterGlesFunctions(HleRegistry& registry) {
+         if (!ok) {
+             return;
+         }
+-        if (buffer == 0) {
++        {  // Record the buffer captured by the pointer call, including VBOs.
+             const std::lock_guard lock(state->mutex);
+             state->legacy_vertex.pointer = call.Arg(3);
+             state->legacy_vertex.buffer = buffer;
+@@ -2846,7 +3031,7 @@ void RegisterGlesFunctions(HleRegistry& registry) {
+         if (!ok) {
+             return;
+         }
+-        if (buffer == 0) {
++        {  // Record the buffer captured by the pointer call, including VBOs.
+             const std::lock_guard lock(state->mutex);
+             state->legacy_color.pointer = call.Arg(3);
+             state->legacy_color.buffer = buffer;
+@@ -2873,7 +3058,7 @@ void RegisterGlesFunctions(HleRegistry& registry) {
+         if (!ok) {
+             return;
+         }
+-        if (buffer == 0) {
++        {  // Record the buffer captured by the pointer call, including VBOs.
+             const std::lock_guard lock(state->mutex);
+             state->legacy_texcoord.pointer = call.Arg(3);
+             state->legacy_texcoord.buffer = buffer;
+@@ -2900,7 +3085,7 @@ void RegisterGlesFunctions(HleRegistry& registry) {
+         if (!ok) {
+             return;
+         }
+-        if (buffer == 0) {
++        {  // Record the buffer captured by the pointer call, including VBOs.
+             const std::lock_guard lock(state->mutex);
+             state->legacy_normal.pointer = call.Arg(2);
+             state->legacy_normal.buffer = buffer;
+diff --git a/runtime/src/jni/armbat_container.cpp b/runtime/src/jni/armbat_container.cpp
+index f15c835..785acaa 100644
+--- a/runtime/src/jni/armbat_container.cpp
++++ b/runtime/src/jni/armbat_container.cpp
+@@ -17,6 +17,17 @@
+ #include <vector>
+ 
+ #include "armbat/guest_container.h"
++#include "armbat/a32_machine.h"
++
++extern "C" JNIEXPORT void JNICALL
++Java_dev_armbat_GuestNatives_enableSupervisor(JNIEnv*, jobject) {
++    armbat::EnableGuestSupervisor();
++}
++extern "C" JNIEXPORT jstring JNICALL
++Java_dev_armbat_GuestNatives_supervisorFault(JNIEnv* env, jobject) {
++    const auto reason = armbat::GuestSupervisorFault();
++    return reason.empty() ? nullptr : env->NewStringUTF(reason.c_str());
++}
+ #include "armbat/guest_input.h"
+ #include "armbat/guest_stdio.h"
+ #include "armbat/handles.h"
+@@ -32,6 +43,12 @@ std::unique_ptr<armbat::GuestContainer> g_container;
+ // a lifecycle callback may be running guest code on another thread, and the
+ // finger must not wait for it.
+ std::atomic<bool> g_input_live{false};
++// NativeActivity creation is asynchronous; hold the host window until
++// ANativeActivity_onCreate has populated the guest callback table.
++void* g_window = nullptr;
++bool g_window_owned = false;
++bool g_native_activity_created = false;
++std::vector<jint> g_pending_lifecycle;
+ 
+ // The first touch of a launch: a report then says whether the window received
+ // one at all and in which pixels the archive sees it, which is the first thing
+@@ -323,17 +340,42 @@ Java_dev_armbat_GuestNatives_activity(JNIEnv* env, jobject /*self*/, jobject act
+ // guest's Java part has reached onCreate. This is where the archive's own
+ // ANativeActivity_onCreate will run, under the JIT, with the surface and the
+ // asset manager the container hands it.
++extern "C" JNIEXPORT void JNICALL Java_dev_armbat_GuestNatives_windowCreated(JNIEnv*, jobject, jobject);
++
+ extern "C" JNIEXPORT void JNICALL
+-Java_dev_armbat_GuestNatives_create(JNIEnv* env, jobject /*self*/, jobject /*surface*/) {
++Java_dev_armbat_GuestNatives_create(JNIEnv* env, jobject /*self*/, jobject surface) {
+     const std::lock_guard lock(g_mutex);
+     ARMBAT_LOG_INFO("Armbat", "guest native activity requested");
+     if (g_container == nullptr || !g_container->Started()) {
+         ARMBAT_LOG_ERROR("Armbat", "native activity: no container");
+         return;
+     }
+-    const std::string report = g_container->StartNativeActivity(std::string());
+-    LogLines(report);
+-    g_input_live.store(true, std::memory_order_relaxed);
++    std::thread([] {
++        std::this_thread::sleep_for(std::chrono::milliseconds(150));
++        const std::lock_guard lock(g_mutex);
++        if (g_container != nullptr && g_container->Started()) {
++            g_native_activity_created = false;
++            LogLines(g_container->StartNativeActivity(std::string()));
++            // ANativeActivity_onCreate starts android_main on a separate guest
++            // thread. Let that thread finish its JNI and looper setup before a
++            // synchronous window callback waits for it to accept APP_CMD_INIT_WINDOW.
++            std::this_thread::sleep_for(std::chrono::milliseconds(500));
++            g_native_activity_created = true;
++            for (jint event : g_pending_lifecycle) {
++                if (event == 6) {
++                    LogLines(g_container->NotifyNative(6, 1, true));
++                } else if (event >= 0 && event <= 5) {
++                    LogLines(g_container->NotifyNative(event, 0, false));
++                }
++            }
++            g_pending_lifecycle.clear();
++            if (g_window != nullptr) {
++                ARMBAT_LOG_INFO("Armbat", "native activity: delivering initial window after on_create");
++                LogLines(g_container->SetNativeWindow(g_window));
++            }
++            g_input_live.store(true, std::memory_order_relaxed);
++        }
++    }).detach();
+ }
+ 
+ // The host window behind the guest's surface. ANativeWindow_fromSurface is the
+@@ -372,9 +414,6 @@ void ReleaseWindow(void* window) {
+ // container's to give back. A window the archive asked for itself is already in
+ // the handle table with the archive's reference, and the container must not
+ // release that one.
+-void* g_window = nullptr;
+-bool g_window_owned = false;
+-
+ }  // namespace
+ 
+ extern "C" JNIEXPORT void JNICALL
+@@ -394,7 +433,11 @@ Java_dev_armbat_GuestNatives_windowCreated(JNIEnv* env, jobject /*self*/, jobjec
+         ReleaseWindow(window);
+     }
+     g_window = window;
+-    LogLines(g_container->SetNativeWindow(window));
++    if (g_native_activity_created) {
++        LogLines(g_container->SetNativeWindow(window));
++    } else {
++        ARMBAT_LOG_INFO("Armbat", "guest window stored until native on_create finishes");
++    }
+ }
+ 
+ extern "C" JNIEXPORT void JNICALL
+@@ -405,7 +448,9 @@ Java_dev_armbat_GuestNatives_windowDestroyed(JNIEnv*, jobject /*self*/) {
+     }
+     // The archive is told first: onNativeWindowDestroyed is the last call that
+     // may still name the window.
+-    LogLines(g_container->SetNativeWindow(nullptr));
++    if (g_native_activity_created) {
++        LogLines(g_container->SetNativeWindow(nullptr));
++    }
+     if (g_window_owned) {
+         ReleaseWindow(g_window);
+     }
+@@ -663,14 +708,24 @@ Java_dev_armbat_GuestNatives_lifecycle(JNIEnv* env, jobject /*self*/, jint event
+     if (g_container == nullptr || !g_container->Started()) {
+         return;
+     }
++    if (event < 0 || event > 6) {
++        ARMBAT_LOG_INFO("Armbat", "lifecycle: unknown event %d",
++                            static_cast<int>(event));
++        return;
++    }
++    // Java can finish onCreate/start/resume before the asynchronous guest
++    // ANativeActivity_onCreate has populated its callback table. Preserve those
++    // events and replay them after native on_create returns.
++    if (!g_native_activity_created) {
++        g_pending_lifecycle.push_back(event);
++        ARMBAT_LOG_INFO("Armbat", "lifecycle: queued event %d until native on_create", event);
++        return;
++    }
+     if (event == 6) {
+         // onWindowFocusChanged takes a boolean.
+         LogLines(g_container->NotifyNative(6, 1, true));
+-    } else if (event >= 0 && event <= 5) {
+-        LogLines(g_container->NotifyNative(event, 0, false));
+     } else {
+-        ARMBAT_LOG_INFO("Armbat", "lifecycle: unknown event %d",
+-                            static_cast<int>(event));
++        LogLines(g_container->NotifyNative(event, 0, false));
+     }
+     (void)env;
+ }
+diff --git a/runtime/src/loader/guest_apk.cpp b/runtime/src/loader/guest_apk.cpp
+index c6e9c10..c56f406 100644
+--- a/runtime/src/loader/guest_apk.cpp
++++ b/runtime/src/loader/guest_apk.cpp
+@@ -76,6 +76,9 @@ bool EndsWith(const std::string& text, const char* suffix) {
+ // stub to System.loadLibrary, where the platform would have found it too.
+ std::string LibraryEntryName(const GuestApk& apk, const std::string& library) {
+     const std::string& abi = apk.AbiDirectory();
++    if (abi == "assets/guest/libs/") {
++        return abi + library;
++    }
+     // "lib/armeabi-v7a/" and "assets/libs/armeabi-v7a/" share the tail.
+     const std::string asset = "assets/libs/" + abi.substr(4) + library;
+     return apk.Find(asset) != nullptr ? asset : abi + library;
+@@ -270,7 +273,7 @@ bool GuestApk::Open(const std::string& path, std::string* error) {
+     // when the archive has one, armeabi otherwise. It never mixes them, and an
+     // archive that carries an empty armeabi-v7a directory is an archive without
+     // v7a libraries.
+-    for (const char* candidate : {"lib/armeabi-v7a/", "lib/armeabi/"}) {
++    for (const char* candidate : {"assets/guest/libs/", "lib/armeabi-v7a/", "lib/armeabi/"}) {
+         const std::size_t length = std::strlen(candidate);
+         const bool found = std::any_of(entries_.begin(), entries_.end(), [&](const Entry& entry) {
+             return entry.name.compare(0, length, candidate) == 0 && EndsWith(entry.name, ".so");
+diff --git a/runtime/src/runtime/guest_container.cpp b/runtime/src/runtime/guest_container.cpp
+index daf841f..f4cb8d3 100644
+--- a/runtime/src/runtime/guest_container.cpp
++++ b/runtime/src/runtime/guest_container.cpp
+@@ -1198,7 +1198,7 @@ struct GuestContainer::Impl {
+         // repairing DT_NEEDED entries that name an absolute path instead of a
+         // soname. Both are the difference between "the archive's own library
+         // loads" and "has text relocations".
+-        bionic->SetTargetSdk(target_sdk);
++        bionic->SetTargetSdk(22);
+         // The platform libraries are not the device's: they are trampolines into
+         // this table. Register the API implementations before the linker starts
+         // resolving the application's imports through them.
+@@ -1626,7 +1626,7 @@ std::string GuestContainer::StartNativeActivity(const std::string& data_path) {
+     write_word(activity + 16, internal_path);
+     write_word(activity + 20, external_path);
+     write_word(activity + 24, 24);  // sdkVersion
+-    write_word(activity + 28, 0);   // instance
++    write_word(activity + 28, activity);   // instance
+     write_word(activity + 32, 1);   // asset manager: the HLE ignores the handle
+     write_word(activity + 36, obb_path);
+ 
