@@ -1,3 +1,9 @@
+# [1.49.0](https://github.com/Jacqueb-1337/project-v7/compare/v1.48.0...v1.49.0) (2026-12-02)
+
+- ARMbat Compatibility 0.3.7 fixes black screens caused by unused vertex arrays blocking valid draws. Verified the Minecraft PE menu on Android.
+- ARMbat guest faults now appear in the Project V7 Supervisor with controls to restart the guest and copy its error details.
+- Includes the matching runtime sources and module payloads. Startup can still take a while on some ARMbat guests.
+
 # [1.48.0](https://github.com/Jacqueb-1337/project-v7/compare/v1.47.0...v1.48.0) (2026-12-02)
 
 - **Backend picker:** Apps without a matching compatibility profile can use any available backend. A detected backend is listed first and selected automatically.
