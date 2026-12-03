@@ -216,12 +216,77 @@ public final class MainActivity extends Activity {
     @Override
     public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
+        if (!focused) cancelGuestTouch("focus lost");
         if (moduleBackend) updateModuleFocus();
         else if (baselineRunning) setGuestBackgrounded(
                 storageRecoveryActive || surfaceNeedsRebind ||
                 (pauseOnFocusLoss() && (!focused || !activityResumed)));
     }
 
+    private void rememberGuestTouch(MotionEvent event) {
+        if (lastGuestTouch != null) { lastGuestTouch.recycle(); lastGuestTouch = null; }
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) return;
+        if (action == MotionEvent.ACTION_POINTER_UP) {
+            int count=event.getPointerCount()-1;
+            if(count>0){
+                MotionEvent.PointerProperties[] properties=new MotionEvent.PointerProperties[count];
+                MotionEvent.PointerCoords[] coords=new MotionEvent.PointerCoords[count];
+                for(int i=0,k=0;i<event.getPointerCount();i++){
+                    if(i==event.getActionIndex())continue;
+                    properties[k]=new MotionEvent.PointerProperties();
+                    coords[k]=new MotionEvent.PointerCoords();
+                    event.getPointerProperties(i,properties[k]);
+                    event.getPointerCoords(i,coords[k++]);
+                }
+                lastGuestTouch=MotionEvent.obtain(event.getDownTime(),event.getEventTime(),
+                    MotionEvent.ACTION_MOVE,count,properties,coords,event.getMetaState(),
+                    event.getButtonState(),event.getXPrecision(),event.getYPrecision(),
+                    event.getDeviceId(),event.getEdgeFlags(),event.getSource(),event.getFlags());
+            }
+        } else lastGuestTouch = MotionEvent.obtainNoHistory(event);
+    }
+    private void cancelGuestTouch(String reason) {
+        MotionEvent event = lastGuestTouch;
+        lastGuestTouch = null;
+        if (event == null) return;
+        try {
+            event.setAction(MotionEvent.ACTION_CANCEL);
+            forwardGuestTouch(event);
+            Log.i("PV7HOST", "PV7INPUT cancel: " + reason);
+        } finally { event.recycle(); }
+    }
+    private MotionEvent lastGuestTouch;
+    private void forwardGuestTouch(MotionEvent event) {
+        if (cocosBackend) { CocosGuestRuntime.touch(event,renderSurface.getWidth(),renderSurface.getHeight()); return; }
+        int pointerCount = Math.min(event.getPointerCount(),16); if(pointerCount<=0)return;
+                int[] ids = new int[pointerCount];
+                float[] xs = new float[pointerCount];
+                float[] ys = new float[pointerCount];
+                float[] pressures = new float[pointerCount];
+                float[] sizes = new float[pointerCount];
+                Rect surfaceFrame = renderSurface.getHolder().getSurfaceFrame();
+                float touchScaleX = renderSurface.getWidth() > 0 && surfaceFrame.width() > 0
+                        ? (float) surfaceFrame.width() / (float) renderSurface.getWidth() : 1.0f;
+                float touchScaleY = renderSurface.getHeight() > 0 && surfaceFrame.height() > 0
+                        ? (float) surfaceFrame.height() / (float) renderSurface.getHeight() : 1.0f;
+                for (int i = 0; i < pointerCount; ++i) {
+                    ids[i] = event.getPointerId(i);                    float logicalWidth = touchLogicalWidth > 0.0f ? touchLogicalWidth : gameBufferWidth;
+                    float logicalHeight = touchLogicalHeight > 0.0f ? touchLogicalHeight : gameBufferHeight;
+                    xs[i] = event.getX(i) * touchScaleX * logicalWidth / gameBufferWidth;
+                    ys[i] = event.getY(i) * touchScaleY * logicalHeight / gameBufferHeight;
+                    pressures[i] = event.getPressure(i);
+                    sizes[i] = event.getSize(i);
+                }
+                nativeQueueTouch(event.getAction(),
+                                 event.getMetaState(),
+                                 event.getButtonState(),
+                                 event.getSource(),
+                                 event.getDeviceId(),
+                                 event.getDownTime() * 1000000L,
+                                 event.getEventTime() * 1000000L,
+                                 ids, xs, ys, pressures, sizes);
+    }
     private Switch pauseOnFocusControl() {
         Switch toggle = new Switch(this);
         toggle.setText("Pause when game loses focus");
@@ -1460,34 +1525,9 @@ public final class MainActivity extends Activity {
                 Log.i("PV7HOST", "PV7JAVA touch action=" + event.getActionMasked()
                         + " x=" + event.getX() + " y=" + event.getY()
                         + " view=" + renderSurface.getWidth() + "x" + renderSurface.getHeight());
-                if (pendingCompatibility!=null || (!sawGuestFrame && heartbeatAvailable) || restartingGuest || pointerCount <= 0) return true;
-                if (cocosBackend) { CocosGuestRuntime.touch(event,renderSurface.getWidth(),renderSurface.getHeight()); return true; }
-                int[] ids = new int[pointerCount];
-                float[] xs = new float[pointerCount];
-                float[] ys = new float[pointerCount];
-                float[] pressures = new float[pointerCount];
-                float[] sizes = new float[pointerCount];
-                Rect surfaceFrame = renderSurface.getHolder().getSurfaceFrame();
-                float touchScaleX = renderSurface.getWidth() > 0 && surfaceFrame.width() > 0
-                        ? (float) surfaceFrame.width() / (float) renderSurface.getWidth() : 1.0f;
-                float touchScaleY = renderSurface.getHeight() > 0 && surfaceFrame.height() > 0
-                        ? (float) surfaceFrame.height() / (float) renderSurface.getHeight() : 1.0f;
-                for (int i = 0; i < pointerCount; ++i) {
-                    ids[i] = event.getPointerId(i);                    float logicalWidth = touchLogicalWidth > 0.0f ? touchLogicalWidth : gameBufferWidth;
-                    float logicalHeight = touchLogicalHeight > 0.0f ? touchLogicalHeight : gameBufferHeight;
-                    xs[i] = event.getX(i) * touchScaleX * logicalWidth / gameBufferWidth;
-                    ys[i] = event.getY(i) * touchScaleY * logicalHeight / gameBufferHeight;
-                    pressures[i] = event.getPressure(i);
-                    sizes[i] = event.getSize(i);
-                }
-                nativeQueueTouch(event.getAction(),
-                                 event.getMetaState(),
-                                 event.getButtonState(),
-                                 event.getSource(),
-                                 event.getDeviceId(),
-                                 event.getDownTime() * 1000000L,
-                                 event.getEventTime() * 1000000L,
-                                 ids, xs, ys, pressures, sizes);
+                if (!activityResumed || pendingCompatibility!=null || (!sawGuestFrame && heartbeatAvailable) || restartingGuest || pointerCount <= 0) { cancelGuestTouch("input blocked"); return true; }
+                if (event.getActionMasked()==MotionEvent.ACTION_DOWN) cancelGuestTouch("new down"); else if (lastGuestTouch==null) return true;
+                forwardGuestTouch(event); rememberGuestTouch(event);
                 return true;
             }
         });
@@ -1527,6 +1567,7 @@ public final class MainActivity extends Activity {
             @Override
             public void surfaceDestroyed(SurfaceHolder holder) {
                 Log.i("PV7HOST", "PV7LIFE surfaceDestroyed running=" + baselineRunning + " resumed=" + activityResumed);
+                cancelGuestTouch("surface destroyed");
                 // A surface loss is not a guest exit. Pause until the replacement
                 // SurfaceView window can be rebound on the native owner thread.
                 if (baselineRunning && !isFinishing() && !restartingGuest && setGuestHostSurface(null)) {
@@ -1578,9 +1619,10 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         Log.i("PV7HOST", "PV7LIFE onPause running=" + baselineRunning);
+        cancelGuestTouch("activity paused/destroyed");
         activityResumed = false;
         cancelCompatibilityDecision();
-        if (!isFinishing()) updateSupervisorNotification(true);
+        if (isFinishing()) clearSupervisorNotification(); else updateSupervisorNotification(true);
         if (moduleBackend) updateModuleFocus();
         else if (pauseOnFocusLoss()) setGuestBackgrounded(true);
         supervisor.removeCallbacks(guestWatchdog);
@@ -1611,6 +1653,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        cancelGuestTouch("activity paused/destroyed");
         activityResumed = false;
         cancelCompatibilityDecision();
         Thread importWorker=obbImportWorker;

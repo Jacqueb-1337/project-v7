@@ -36,7 +36,7 @@ def main() -> None:
         "core-compat", "unity-4.6-compat", "cnr-compat"]
     assert all(x in modules for x in profile["recommendedModules"])
     assert all(x in modules for x in cnr["dependencies"])
-    assert cnr["version"] == "1.0.12"
+    assert cnr["version"] == "1.0.13"
     assert "lib/arm64-v8a/libpv7host.so.pv7z" in cnr["payloadFiles"]
     for f in cnr["payloadFiles"]:
         assert (PAYLOAD / f).is_file(), f"Missing payload: {f}"

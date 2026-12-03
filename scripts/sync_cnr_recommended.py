@@ -50,7 +50,7 @@ def main() -> None:
 
     verified_host = CNR_MODULE / "payload/lib/arm64-v8a/libpv7host.so.pv7z"
     if verified_host.is_file():
-        expected = "66c368c1fb5f83aa39b6df1fa8f120bc1c3f0e27dae41f6f2320926e6424ec22"
+        expected = "25e8841edce5d5ea6bcfa8dd7d99f64db32e5fffb9cdd273bf86ca5a5307e571"
         unpacked = gzip.decompress(verified_host.read_bytes())
         if hashlib.sha256(unpacked).hexdigest() != expected:
             raise ValueError("CNR ARM64 host no longer matches the on-device verified PV7 binary")
