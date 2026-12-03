@@ -48,3 +48,10 @@ The released runtime was built from ARMbat revision
 a clean checkout on its own. It contains the runtime changes used for the
 PV7 guest launcher, storage fallback, Supervisor fault reporting, and GLES
 array validation in this build.
+
+## GLES1 draw compatibility
+
+Apply `patches/0004-remove-unsafe-draw-diagnostics.patch` after 0003.
+It removes the diagnostic framebuffer-state query from indexed draws,
+which otherwise called a GLES2-only entry point on GLES1 contexts.
+The GLES2 shader-input validation remains unchanged.

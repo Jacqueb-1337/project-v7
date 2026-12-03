@@ -1,0 +1,20 @@
+diff --git a/runtime/src/hle/guest_gles.cpp b/runtime/src/hle/guest_gles.cpp
+--- a/runtime/src/hle/guest_gles.cpp
++++ b/runtime/src/hle/guest_gles.cpp
+@@ -2918,16 +2918,2 @@
+         }
+-        static std::atomic<unsigned> samples{0};
+-        const unsigned sample = ++samples;
+-        if (sample <= 12) {
+-            static const auto get = Gl<void (*)(unsigned, int*)>("glGetIntegerv");
+-            static const auto check = Gl<unsigned (*)(unsigned)>("glCheckFramebufferStatus");
+-            int program=0, fbo=0, vbo=0, vao=0;
+-            if (get) {
+-                get(0x8b8d,&program);
+-                get(0x8ca6,&fbo);
+-                get(0x8894,&vbo);
+-                if (CurrentContextVersion() >= 3) get(0x85b5,&vao);
+-            }
+-            ARMBAT_LOG_INFO("Armbat", "gles: draw %u program=%d fbo=%d status=0x%x vao=%d vbo=%d ebo=%u count=%d index=0x%x",sample,program,fbo,check?check(0x8d40):0,vao,vbo,buffer,count,call.Arg(3));
+-        }
+         function(call.Arg(0), count, call.Arg(2), indices);
