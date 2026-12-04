@@ -31,6 +31,7 @@ import app.morphe.manager.domain.manager.PreferencesManager
 import app.morphe.manager.domain.repository.InstalledAppRepository
 import app.morphe.manager.domain.repository.OriginalApkRepository
 import app.morphe.manager.domain.pv7.Pv7BuildPlanner
+import app.morphe.manager.domain.pv7.Pv7WrapperGuard
 import app.morphe.manager.domain.pv7.Pv7WrapperAssembler
 import app.morphe.manager.domain.pv7.Pv7WrapperConfig
 import app.morphe.manager.domain.worker.Worker
@@ -42,6 +43,7 @@ import app.morphe.manager.patcher.runtime.CoroutineRuntime
 import app.morphe.manager.patcher.runtime.ProcessRuntime
 import app.morphe.manager.patcher.runtime.coerceMemoryLimit
 import app.morphe.manager.patcher.runtime.heapLimitMebibytes
+import app.morphe.manager.patcher.split.SplitApkInspector
 import app.morphe.manager.patcher.split.SplitApkPreparer
 import app.morphe.manager.ui.model.SelectedApp
 import app.morphe.manager.ui.model.State
@@ -366,6 +368,13 @@ class PatcherWorker(
             val useProcessRuntime = prefs.useProcessRuntime.get()
             val stripNativeLibs = prefs.stripUnusedNativeLibs.get()
             val inputIsSplitArchive = SplitApkPreparer.isSplitArchive(inputFile)
+            if (Pv7WrapperGuard.isWrapped(inputFile) ||
+                SplitApkInspector.withRepresentativeApk(inputFile, fs.tempDir) { Pv7WrapperGuard.isWrapped(it) }) {
+                val message = applicationContext.getString(R.string.pv7_wrapped_apk_message)
+                args.logger.info(message)
+                updateProgress(state = State.FAILED, message = message)
+                return Result.failure(workDataOf(PROCESS_FAILURE_MESSAGE_KEY to message))
+            }
             // The architecture the patches were selected against, worth a line of its own now
             // that a patch can declare itself unavailable for the one the input carries. Read
             // from the app rather than from [inputFile], which for an installed one is the base

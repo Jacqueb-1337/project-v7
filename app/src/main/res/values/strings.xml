@@ -1460,6 +1460,9 @@ Do you still want to continue?"</string>
     <string name="pv7_supported_app_source_title">Choose APK source</string>
     <string name="pv7_supported_app_source_description">Select how to patch %1$s with Project V7.</string>
     <string name="pv7_help_find_apk">Help me find an APK</string>
+    <string name="pv7_wrapped_apk_title">Already patched with Project V7</string>
+    <string name="pv7_wrapped_apk_message">This APK is already a Project V7 wrapper. Select the original APK from your files instead. Patching an existing wrapper is not supported.</string>
+    <string name="pv7_choose_original_apk">Select original APK</string>
     <string name="pv7_game_catalog_browse">Browse game catalog</string>
     <string name="pv7_game_catalog_title">Game catalog</string>
     <string name="pv7_game_catalog_back">Back</string>

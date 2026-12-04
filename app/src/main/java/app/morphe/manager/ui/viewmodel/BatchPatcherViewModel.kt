@@ -17,6 +17,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.morphe.manager.R
+import app.morphe.manager.domain.pv7.Pv7WrapperGuard
+import app.morphe.manager.patcher.split.SplitApkInspector
 import app.morphe.manager.data.platform.Filesystem
 import app.morphe.manager.data.room.apps.installed.InstallType
 import app.morphe.manager.domain.apk.InstalledApkInfo
@@ -562,6 +564,21 @@ class BatchPatcherViewModel : ViewModel(), KoinComponent, ApkDownloadHelperHost 
             val file = withContext(Dispatchers.IO) { copyToWorkspace(uri) }
             if (file == null) {
                 app.toast(app.getString(R.string.home_invalid_apk_io_error))
+                return@launch
+            }
+            val wrapped = withContext(Dispatchers.IO) {
+                try {
+                    Pv7WrapperGuard.isWrapped(file) || SplitApkInspector.withRepresentativeApk(file, requireNotNull(file.parentFile)) { apk ->
+                        Pv7WrapperGuard.isWrapped(apk)
+                    }
+                } catch (_: java.io.IOException) {
+                    // The batch resolver handles malformed input archives.
+                    false
+                }
+            }
+            if (wrapped) {
+                file.delete()
+                app.toast(app.getString(R.string.pv7_wrapped_apk_message))
                 return@launch
             }
             coordinator.attachApk(itemId, file)

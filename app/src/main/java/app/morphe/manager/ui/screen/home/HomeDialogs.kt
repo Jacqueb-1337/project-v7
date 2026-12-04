@@ -70,6 +70,30 @@ fun HomeDialogs(
         enabled = homeViewModel.showDownloadInstructionsDialog
     )
 
+    if (homeViewModel.showPv7WrappedApkWarning) {
+        AppDialog(
+            onDismissRequest = homeViewModel::dismissPv7WrappedApkWarning,
+            title = stringResource(R.string.pv7_wrapped_apk_title),
+            description = stringResource(R.string.pv7_wrapped_apk_message),
+            footer = {
+                AppDialogActions(actions = listOf(
+                    DialogAction(
+                        text = stringResource(R.string.pv7_choose_original_apk),
+                        onClick = {
+                            homeViewModel.chooseOriginalPv7Apk()
+                            storagePickerLauncher()
+                        },
+                        icon = Icons.Outlined.FolderOpen
+                    ),
+                    DialogAction(
+                        text = stringResource(android.R.string.cancel),
+                        onClick = homeViewModel::dismissPv7WrappedApkWarning
+                    )
+                ))
+            }
+        )
+    }
+
     homeViewModel.pv7SupportedAppSource?.let { state ->
         AppDialog(
             onDismissRequest = homeViewModel::dismissPv7SupportedAppSource,

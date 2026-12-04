@@ -295,6 +295,18 @@ class HomeViewModel(
     var pv7SupportedAppSource by mutableStateOf<Pv7SupportedAppSourceState?>(null)
         private set
 
+    var showPv7WrappedApkWarning by mutableStateOf(false)
+        private set
+
+    fun chooseOriginalPv7Apk() {
+        showPv7WrappedApkWarning = false
+    }
+
+    fun dismissPv7WrappedApkWarning() {
+        showPv7WrappedApkWarning = false
+        cleanupPendingData()
+    }
+
     private var pendingPv7SupportedPackageName: String? = null
 
     fun showPv7SupportedAppSource(appEntry: Pv7SupportedApp, installedVersion: String?) {
@@ -1857,6 +1869,7 @@ class HomeViewModel(
                             experimentalSelection = true
                         )
                     }
+                    is ApkLoadResult.AlreadyPv7Wrapped -> showPv7WrappedApkWarning = true
                     is ApkLoadResult.Unreadable -> app.toast(app.getString(R.string.home_invalid_apk_unreadable))
                     is ApkLoadResult.NotAnApk -> app.toast(app.getString(R.string.home_invalid_apk_not_an_apk))
                     is ApkLoadResult.IoError -> app.toast(app.getString(R.string.home_invalid_apk_io_error))
@@ -2431,6 +2444,9 @@ class HomeViewModel(
                         File(app.packageManager.getApplicationInfo(selectedApp.packageName, 0).sourceDir)
                     }.getOrNull()
                 }
+                if (apkFile != null && Pv7WrapperGuard.isWrapped(apkFile)) {
+                    return@withContext null
+                }
                 val packageInfo = apkFile?.let(pm::getPackageInfo)
                     ?: pm.getPackageInfo(selectedApp.packageName)
                 val sourceDisplayName = packageInfo?.let { with(pm) { it.label() } }
@@ -2447,6 +2463,11 @@ class HomeViewModel(
                 Triple(catalog, auditedTarget, sourceDisplayName)
             }
 
+            if (sourceContext == null) {
+                if (selectedApp is SelectedApp.Local && selectedApp.temporary) selectedApp.file.delete()
+                showPv7WrappedApkWarning = true
+                return@launch
+            }
             val (catalog, target, sourceDisplayName) = sourceContext
             val resolution = Pv7CatalogResolver.resolve(
                 target = target,
@@ -3271,14 +3292,27 @@ class HomeViewModel(
                 return@withContext ApkLoadResult.Unreadable
             }
 
+            // Inspect the outer APK first, since some wrappers embed an original APK.
+            if (Pv7WrapperGuard.isWrapped(tempFile)) {
+                tempFile.delete()
+                return@withContext ApkLoadResult.AlreadyPv7Wrapped
+            }
             // A split archive is read through its base module, deleted after the call, so the icon is read in it
-            val (packageInfo, icon) = SplitApkInspector.withRepresentativeApk(
+            val inspected = SplitApkInspector.withRepresentativeApk(
                 source = tempFile,
                 workspace = filesystem.uiTempDir
             ) { apk ->
-                val info = pm.getPackageInfo(apk)
-                info to info?.let(appDataResolver::detachedArchiveIcon)
+                if (Pv7WrapperGuard.isWrapped(apk)) null else {
+                    val info = pm.getPackageInfo(apk)
+                    info to info?.let(appDataResolver::detachedArchiveIcon)
+                }
             }
+
+            if (inspected == null) {
+                tempFile.delete()
+                return@withContext ApkLoadResult.AlreadyPv7Wrapped
+            }
+            val (packageInfo, icon) = inspected
 
             if (packageInfo == null) {
                 Log.w(tag, "Picked file $fileName could not be parsed as an APK")
@@ -3307,6 +3341,8 @@ class HomeViewModel(
 private sealed interface ApkLoadResult {
     /** File was read and parsed successfully, with the app's icon where it carries one. */
     data class Success(val app: SelectedApp.Local, val icon: Drawable?) : ApkLoadResult
+    /** Input is a PV7 wrapper, not a source APK. */
+    data object AlreadyPv7Wrapped : ApkLoadResult
     /** File could not be read - provider returned null stream or zero bytes. */
     data object Unreadable : ApkLoadResult
     /** File was read but is not a valid APK/split archive. */
