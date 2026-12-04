@@ -1,3 +1,10 @@
+## [1.50.3](https://github.com/Jacqueb-1337/project-v7/compare/v1.50.2...v1.50.3) (2026-12-04)
+
+
+### Bug Fixes
+
+* reject already-patched Project V7 wrappers ([b6b4ca2](https://github.com/Jacqueb-1337/project-v7/commit/b6b4ca29832fdf135c59e052652548850242872b))
+
 # [1.50.2](https://github.com/Jacqueb-1337/project-v7/compare/v1.50.1...v1.50.2) (2026-12-03)
 
 - Cancel active game touches when focus is lost so controls do not stay stuck.
