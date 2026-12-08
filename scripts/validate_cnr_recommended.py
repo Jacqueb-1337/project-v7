@@ -50,6 +50,7 @@ def main() -> None:
     config = (PAYLOAD / "assets/pv7/compat.properties").read_text(encoding="utf-8")
     assert "property.pv7.cnrAsyncWww=true" in config
     assert "property.pv7.cnrCodeCacheMiB=64" in config
+    assert [line for line in config.splitlines() if line.startswith("property.pv7.flag.disableBlockLinking=")] == ["property.pv7.flag.disableBlockLinking=false"]
     assert "property.pv7.cnrExactCacheFlush=true" not in config
     assert b"PV7GAME render-worker-wait" in native
     assert b"PV7GAME render-worker-timeout" in native
