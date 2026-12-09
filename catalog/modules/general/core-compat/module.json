@@ -1,7 +1,7 @@
 {
   "id": "core-compat",
   "name": "Core Compatibility",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "kind": "general",
   "description": "Generic ARM32-on-64-bit host and shared supervisor. Engine-specific compatibility modules supply the guest runtime.",
   "targets": {
@@ -19,5 +19,12 @@
   "suggestedWhenMatched": true,
   "wrapperTemplate": "templates/pv7-host-template.apk",
   "payloadFiles": ["templates/pv7-host-template.apk"],
+  "inputRejections": [
+    {
+      "id": "bz-plugin-installer",
+      "requiredEntries": ["assets/host.apk", "assets/plugin.apk", "assets/adPlugin.apk", "assets/orig.apk"],
+      "reason": "This APK contains a known unofficial third-party plugin loader. PV7 will not patch this distribution. Obtain the original game APK and matching expansion files."
+    }
+  ],
   "category": "Runtime"
 }

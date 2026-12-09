@@ -2456,7 +2456,12 @@ class HomeViewModel(
                     packageId = selectedApp.packageName,
                     versionName = selectedApp.version,
                     abis = apkFile?.let(Pv7EngineDetector::detectAbis).orEmpty(),
-                    engine = apkFile?.let { runCatching { Pv7EngineDetector.detect(it) }.getOrNull() }
+                    engine = apkFile?.let { runCatching { Pv7EngineDetector.detect(it) }.getOrNull() },
+                    archiveEntries = apkFile?.let { file ->
+                        Pv7InputGuard.entries(file) + SplitApkInspector.withRepresentativeApk(file, filesystem.uiTempDir) {
+                            Pv7InputGuard.entries(it)
+                        }
+                    }.orEmpty()
                 )
                 val initial = Pv7CatalogResolver.resolve(target, catalog.modules, catalog.profiles)
                 val auditedTarget = auditPv7Target(target, apkFile, initial)
@@ -2478,7 +2483,7 @@ class HomeViewModel(
             val relevantModules = resolution.visibleModules.filter {
                 it.selected || it.badge != Pv7ModuleBadge.UNTESTED
             }
-            if (relevantModules.isEmpty() && !experimentalSelection) {
+            if (relevantModules.isEmpty() && resolution.inputRejection == null && !experimentalSelection) {
                 startPatchingNow(
                     selectedApp,
                     patches,

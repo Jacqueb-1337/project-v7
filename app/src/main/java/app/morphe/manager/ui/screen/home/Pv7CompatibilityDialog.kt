@@ -122,7 +122,14 @@ internal fun Pv7CompatibilityDialog(
             else if (needsDownload.isNotEmpty()) Text("Required downloads: " + needsDownload.joinToString { it.manifest.name })
             moduleDownloadError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             val profile = resolution.profile
-            if (profile != null) {
+            if (resolution.inputRejection != null) {
+                Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.errorContainer) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Unofficial installer detected", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onErrorContainer)
+                        Text(resolution.inputRejection, color = MaterialTheme.colorScheme.onErrorContainer)
+                    }
+                }
+            } else if (profile != null) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
@@ -246,7 +253,7 @@ internal fun Pv7CompatibilityDialog(
                 onClick = { onCatalogChange(editingCatalog) }
             ) { Text("Load catalog from repository") }
 
-            val allIssues = (catalogIssues + resolution.issues).distinct()
+            val allIssues = (catalogIssues + resolution.issues).distinct().filterNot { it == resolution.inputRejection }
             if (allIssues.isNotEmpty()) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
