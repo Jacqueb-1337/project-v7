@@ -83,6 +83,7 @@ data class Pv7ModuleManifest(
     val wrapperProperties: Map<String, String> = emptyMap(),
     val requiredWrapperEntries: List<String> = emptyList(),
     val preserveNativeArm32: Boolean = false,
+    val inputRejections: List<Pv7InputRejectionRule> = emptyList(),
     @Transient val sourceAssetPath: String = ""
 )
 
@@ -115,7 +116,8 @@ data class Pv7AppTarget(
     val versionName: String?,
     val abis: Set<String> = emptySet(),
     val engine: Pv7EngineFingerprint? = null,
-    val runtimeAudit: Pv7RuntimeAudit? = null
+    val runtimeAudit: Pv7RuntimeAudit? = null,
+    val archiveEntries: Set<String> = emptySet()
 )
 
 enum class Pv7ModuleBadge {
@@ -143,7 +145,8 @@ data class Pv7ResolutionPlan(
     val selectedModuleIds: Set<String>,
     val visibleModules: List<Pv7VisibleModule>,
     val hiddenModules: List<Pv7HiddenModule>,
-    val issues: List<String>
+    val issues: List<String>,
+    val inputRejection: String? = null
 )
 
 val Pv7ModuleManifest.isRuntimeBackend: Boolean
@@ -158,6 +161,9 @@ object Pv7CatalogResolver {
         profiles: List<Pv7CompatibilityProfile>,
         userSelectedModuleIds: Set<String>? = null
     ): Pv7ResolutionPlan {
+        Pv7InputGuard.rejection(target.archiveEntries, modules)?.let { reason ->
+            return Pv7ResolutionPlan(null, emptySet(), emptyList(), emptyList(), listOf(reason), reason)
+        }
         val byId = modules.associateBy { it.id }
         val profile = profiles
             .filter { (it.tested || it.playable) && it.matches(target) }
