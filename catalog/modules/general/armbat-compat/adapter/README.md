@@ -67,3 +67,10 @@ directories are moved or deleted.
 Patch 0006 makes embedded ARMbat use the host display by default and
 reads the registered Supervisor size override before boot. Standalone
 ARMbat keeps its existing display preferences.
+
+## Embedded pending intents and expansion storage
+
+Patch 0007 initializes the pending-intent bridge from the embedded host
+activity and creates private OBB aliases for both Android path spellings.
+Only GuestPendingIntents and GuestStorage are replaced in classes2.dex;
+the native runtime and other payloads remain pinned.

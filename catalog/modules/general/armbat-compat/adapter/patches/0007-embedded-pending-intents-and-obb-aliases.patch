@@ -1,0 +1,60 @@
+diff --git a/app/src/main/java/dev/armbat/GuestPendingIntents.kt b/app/src/main/java/dev/armbat/GuestPendingIntents.kt
+index e5178f0..c804675 100644
+--- a/app/src/main/java/dev/armbat/GuestPendingIntents.kt
++++ b/app/src/main/java/dev/armbat/GuestPendingIntents.kt
+@@ -33,8 +33,14 @@ object GuestPendingIntents {
+     private const val FLAG_MUTABLE = 1 shl 25
+     private const val FLAG_ALLOW_UNSAFE_IMPLICIT_INTENT = 1 shl 24
+ 
+-    private val CONTAINER_PACKAGE = MainActivity::class.java.packageName
+-    private val MAIN_ACTIVITY = MainActivity::class.java.name
++    private val CONTAINER_PACKAGE get() = host?.packageName ?: MainActivity::class.java.packageName
++    private val MAIN_ACTIVITY get() = launcherClass ?: MainActivity::class.java.name
++    @Volatile private var launcherClass: String? = null
++
++    fun configure(activity: android.app.Activity) {
++        host = activity.applicationContext
++        launcherClass = activity.componentName.className
++    }
+ 
+     /**
+      * The container's own context. A PendingIntent belongs to the package of
+diff --git a/app/src/main/java/dev/armbat/GuestStorage.kt b/app/src/main/java/dev/armbat/GuestStorage.kt
+index f1bce65..2af94da 100644
+--- a/app/src/main/java/dev/armbat/GuestStorage.kt
++++ b/app/src/main/java/dev/armbat/GuestStorage.kt
+@@ -44,6 +44,7 @@ object GuestStorage {
+      */
+     @Synchronized
+     fun configureEmbedded(context: Context) {
++        if (context is android.app.Activity) GuestPendingIntents.configure(context)
+         if (embeddedBase != null) return
+         val base = File(context.filesDir, "GuestSharedStorage")
+         val privateRoot = File(base, "files/$FOLDER")
+@@ -93,7 +94,25 @@ object GuestStorage {
+         }
+         externalFilesDir(packageName).mkdirs()
+         externalCacheDir(packageName).mkdirs()
+-        obbDir(packageName).mkdirs()
++        val obb = obbDir(packageName)
++        obb.mkdirs()
++        // Expansion downloaders often construct the path from Environment instead
++        // of calling Context.getObbDir(). Both must reach the imported OBB.
++        if (embeddedBase != null && packageName.matches(Regex("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)*"))) {
++            for (androidDir in listOf("Android", "android")) {
++                val alias = File(root(), "$androidDir/obb/$packageName")
++                runCatching {
++                    if (alias.canonicalFile != obb.canonicalFile) {
++                        if (alias.exists() && (!alias.isDirectory || alias.list()?.isNotEmpty() != false || !alias.delete())) {
++                            android.util.Log.w("Armbat", "Keeping existing guest OBB path: $alias")
++                        } else {
++                            alias.parentFile?.mkdirs()
++                            android.system.Os.symlink(obb.absolutePath, alias.absolutePath)
++                        }
++                    }
++                }.onFailure { android.util.Log.w("Armbat", "Cannot map guest OBB path: $alias", it) }
++            }
++        }
+     }
+ 
+     /**
