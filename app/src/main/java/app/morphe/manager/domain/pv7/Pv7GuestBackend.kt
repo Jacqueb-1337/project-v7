@@ -44,6 +44,7 @@ object Pv7GuestBackend {
             (target.engine?.version != "5.6.1f1" || UNITY56_MODULE in selected)
 
     fun canProceed(target: Pv7AppTarget, plan: Pv7ResolutionPlan): Boolean {
+        if (plan.inputRejection != null) return false
         if (plan.profile != null) return canProceed(target, plan.selectedModuleIds)
         return plan.visibleModules.count { it.selected && it.manifest.isRuntimeBackend } == 1
     }
