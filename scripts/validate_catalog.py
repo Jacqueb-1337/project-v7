@@ -97,6 +97,32 @@ def main():
             error(path, "module.operations must be a list of typed objects")
         if module.get("kind") == "game" and ops == [] and not module.get("payloadFiles") and not module.get("dependencies"):
             warnings.append(f"{path}: game module has no patch operations or payloads")
+        rejection_rules = module.get("inputRejections", [])
+        if not isinstance(rejection_rules, list):
+            error(path, "module.inputRejections must be a list")
+        else:
+            rejection_ids = set()
+            for rule in rejection_rules:
+                if not isinstance(rule, dict):
+                    error(path, "input rejection rule must be an object")
+                    continue
+                rule_id = rule.get("id")
+                reason = rule.get("reason")
+                entries = rule.get("requiredEntries")
+                if not isinstance(rule_id, str) or not rule_id.strip() or rule_id in rejection_ids:
+                    error(path, "input rejection rule requires a unique nonempty ID")
+                else:
+                    rejection_ids.add(rule_id)
+                if not isinstance(reason, str) or not reason.strip():
+                    error(path, "input rejection rule requires a nonempty reason")
+                if (not isinstance(entries, list) or not entries
+                        or any(not isinstance(entry, str) or not entry.strip()
+                               or entry.startswith("/") or "\\" in entry
+                               or ".." in PurePosixPath(entry).parts
+                               or entry.endswith("/") for entry in entries)):
+                    error(path, "input rejection rule requires exact relative APK file entries")
+                elif len(set(entries)) != len(entries):
+                    error(path, "input rejection rule has duplicate required entries")
         deps = module.get("dependencies", [])
         if not isinstance(deps, list) or any(not isinstance(dep, str) for dep in deps):
             error(path, "module.dependencies must be a list of module IDs")
