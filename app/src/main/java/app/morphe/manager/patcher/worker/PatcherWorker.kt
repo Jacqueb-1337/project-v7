@@ -32,6 +32,8 @@ import app.morphe.manager.domain.repository.InstalledAppRepository
 import app.morphe.manager.domain.repository.OriginalApkRepository
 import app.morphe.manager.domain.pv7.Pv7BuildPlanner
 import app.morphe.manager.domain.pv7.Pv7WrapperGuard
+import app.morphe.manager.domain.pv7.Pv7CatalogLoader
+import app.morphe.manager.domain.pv7.Pv7InputGuard
 import app.morphe.manager.domain.pv7.Pv7WrapperAssembler
 import app.morphe.manager.domain.pv7.Pv7WrapperConfig
 import app.morphe.manager.domain.worker.Worker
@@ -379,6 +381,16 @@ class PatcherWorker(
             // that a patch can declare itself unavailable for the one the input carries. Read
             // from the app rather than from [inputFile], which for an installed one is the base
             // APK alone and says nothing about the split its native libraries live in
+            val inputRules = Pv7CatalogLoader(applicationContext).load(refreshRemote = false).modules
+            val inputRejection = Pv7InputGuard.rejection(Pv7InputGuard.entries(inputFile), inputRules)
+                ?: SplitApkInspector.withRepresentativeApk(inputFile, fs.tempDir) {
+                    Pv7InputGuard.rejection(Pv7InputGuard.entries(it), inputRules)
+                }
+            if (inputRejection != null) {
+                args.logger.info(inputRejection)
+                updateProgress(state = State.FAILED, message = inputRejection)
+                return Result.failure(workDataOf(PROCESS_FAILURE_MESSAGE_KEY to inputRejection))
+            }
             val apkArchitecture = ApkArchitectureResolver.resolve(args.input, pm)
             val selectedCount = args.selectedPatches.values.sumOf { it.size }
             val pv7BuildPlan = Pv7BuildPlanner(applicationContext).create(args.pv7ModuleIds)
