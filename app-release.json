@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-09T21:49:22",
-  "description": "## [1.50.4](https://github.com/Jacqueb-1337/project-v7/compare/v1.50.3...v1.50.4) (2026-12-09)\n\n\n### Bug Fixes\n\n* **catalog:** initialize embedded ARMbat pending intents and OBB aliases ([#41](https://github.com/Jacqueb-1337/project-v7/issues/41)) ([b0c05d8](https://github.com/Jacqueb-1337/project-v7/commit/b0c05d86dde7c45969e6c19e60e066c3bfce0c6c))",
-  "download_url": "https://github.com/Jacqueb-1337/project-v7/releases/download/v1.50.4/project-v7-patcher-1.50.4.apk",
-  "signature_download_url": "https://github.com/Jacqueb-1337/project-v7/releases/download/v1.50.4/project-v7-patcher-1.50.4.apk.asc",
-  "version": "1.50.4"
+  "created_at": "2026-12-09T22:45:48",
+  "description": "# [1.51.0](https://github.com/Jacqueb-1337/project-v7/compare/v1.50.4...v1.51.0) (2026-12-09)\n\n\n### Features\n\n* catalog-driven shared OBB recovery and ARM32 backend fallback ([9d726b9](https://github.com/Jacqueb-1337/project-v7/commit/9d726b947017f5940b9a23a93897c3e356656de8))",
+  "download_url": "https://github.com/Jacqueb-1337/project-v7/releases/download/v1.51.0/project-v7-patcher-1.51.0.apk",
+  "signature_download_url": "https://github.com/Jacqueb-1337/project-v7/releases/download/v1.51.0/project-v7-patcher-1.51.0.apk.asc",
+  "version": "1.51.0"
 }
