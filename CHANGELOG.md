@@ -1,3 +1,10 @@
+# [1.51.0](https://github.com/Jacqueb-1337/project-v7/compare/v1.50.4...v1.51.0) (2026-12-09)
+
+
+### Features
+
+* catalog-driven shared OBB recovery and ARM32 backend fallback ([9d726b9](https://github.com/Jacqueb-1337/project-v7/commit/9d726b947017f5940b9a23a93897c3e356656de8))
+
 ## [1.50.4](https://github.com/Jacqueb-1337/project-v7/compare/v1.50.3...v1.50.4) (2026-12-09)
 
 
