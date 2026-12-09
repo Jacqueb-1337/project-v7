@@ -1,3 +1,10 @@
+## [1.50.4](https://github.com/Jacqueb-1337/project-v7/compare/v1.50.3...v1.50.4) (2026-12-09)
+
+
+### Bug Fixes
+
+* **catalog:** initialize embedded ARMbat pending intents and OBB aliases ([#41](https://github.com/Jacqueb-1337/project-v7/issues/41)) ([b0c05d8](https://github.com/Jacqueb-1337/project-v7/commit/b0c05d86dde7c45969e6c19e60e066c3bfce0c6c))
+
 ## [1.50.3](https://github.com/Jacqueb-1337/project-v7/compare/v1.50.2...v1.50.3) (2026-12-04)
 
 
