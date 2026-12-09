@@ -59,8 +59,9 @@ class Pv7UntestedProfileTest {
         assertTrue("core-compat" in resolved.selectedModuleIds)
         assertTrue("unity-4.6-compat" in resolved.selectedModuleIds)
         assertFalse("cnr-compat" in resolved.selectedModuleIds)
-        assertEquals(Pv7ModuleBadge.ENGINE_SUGGESTED,
+        assertEquals(Pv7ModuleBadge.RECOMMENDED,
             resolved.visibleModules.first { it.manifest.id == "unity-4.6-compat" }.badge)
+        assertTrue(resolved.visibleModules.first { it.manifest.id == "unity-4.6-compat" }.recommendationReason.orEmpty().contains("not been maintainer-tested"))
         assertTrue(resolved.issues.isEmpty())
     }
     @Test fun playableProfileSelectsRuntimeWithoutClaimingTested() {

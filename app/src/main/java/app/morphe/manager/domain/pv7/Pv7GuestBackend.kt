@@ -27,11 +27,12 @@ object Pv7GuestBackend {
     fun isCocos(target: Pv7AppTarget): Boolean =
         target.engine?.id == "cocos2dx" && target.abis.any { it == "armeabi" || it == "armeabi-v7a" }
 
+    fun isArm32Only(target: Pv7AppTarget): Boolean =
+        target.abis.any { it == "armeabi" || it == "armeabi-v7a" } &&
+            target.abis.none { it == "arm64-v8a" || it == "x86_64" }
+
     fun isArmbat(target: Pv7AppTarget): Boolean =
-        target.packageId == MINECRAFT_DEMO_PACKAGE &&
-            target.versionName == MINECRAFT_DEMO_VERSION &&
-            target.engine?.id == "armbat" &&
-            target.abis.any { it == "armeabi" || it == "armeabi-v7a" }
+        isArm32Only(target) && !isUnity(target) && !isCocos(target)
 
     fun canBuild(target: Pv7AppTarget): Boolean =
         isUnity(target) || isCocos(target) || isArmbat(target)
@@ -55,7 +56,7 @@ object Pv7GuestBackend {
 
     fun explanation(target: Pv7AppTarget): String = when (target.engine?.id) {
         "cocos2dx" -> "Cocos2d-x requires a detected ARM32 guest library (armeabi or armeabi-v7a)."
-        "armbat" -> "Minecraft PE requires the ARMbat compatibility runtime."
+        "armbat" -> "Select ARMbat for experimental ARM32 compatibility."
         "unity" -> if (isExperimentalUnity56(target)) {
             "Experimental Unity 5.6 guest: the dedicated runtime has been exercised only with Guns and Spurs 1.3.3."
         } else "This Unity build does not match the legacy ARMv7 Unity 4.6 Mono runtime."

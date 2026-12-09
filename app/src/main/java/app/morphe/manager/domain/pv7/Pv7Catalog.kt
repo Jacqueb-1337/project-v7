@@ -77,6 +77,7 @@ data class Pv7ModuleManifest(
     val conflicts: List<Pv7ModuleConflict> = emptyList(),
     val operations: List<Pv7PatchOperation> = emptyList(),
     val payloadFiles: List<String> = emptyList(),
+    val wrapperTemplate: String? = null,
     val backend: Pv7BackendDescriptor? = null,
     val guestLayout: Pv7GuestLayout? = null,
     val wrapperProperties: Map<String, String> = emptyMap(),
@@ -171,11 +172,14 @@ object Pv7CatalogResolver {
         val profileRecommended = profile?.recommendedModules.orEmpty().toSet()
         val testedRecommended = if (profile?.tested == true) profileRecommended else emptySet()
         val engineSuggested = if (profile == null) {
-            val detectedBackend = modules
+            val arm32Only = Pv7GuestBackend.isArm32Only(target)
+            val detectedBackend = if (!arm32Only) null else (modules
                 .filter { it.isRuntimeBackend && target.engine?.id in it.targets.engines && it.isDesignedFor(target) }
                 .sortedWith(compareByDescending<Pv7ModuleManifest> { it.targets.engineVersions.isNotEmpty() }
                     .thenByDescending { it.suggestedWhenMatched }.thenBy { it.id })
-                .firstOrNull()
+                .firstOrNull() ?: modules.firstOrNull {
+                    it.id == Pv7GuestBackend.ARMBAT_MODULE && it.targets.abis.any(target.abis::contains)
+                })
             modules.filter { !it.isRuntimeBackend && it.suggestedWhenMatched && it.isDesignedFor(target) }
                 .mapTo(linkedSetOf()) { it.id }
                 .apply { detectedBackend?.let { add(it.id) } }
@@ -321,6 +325,8 @@ object Pv7CatalogResolver {
                     module.id in testedRecommended ->
                         "Tested and recommended by the Project V7 compatibility profile."
                     module.id in profileRecommended -> "Playable profile; full compatibility remains unconfirmed."
+                    module.id == Pv7GuestBackend.ARMBAT_MODULE && module.id in engineSuggested ->
+                        "Experimental ARM32 runtime recommendation; this game is unverified."
                     module.id in engineSuggested ->
                         "Experimental engine match; this game has not been maintainer-tested."
                     else -> null

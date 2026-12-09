@@ -21,6 +21,13 @@ public final class GuestStorageDiagnosticsTest {
         check(GuestStorageDiagnostics.message(120001)==null);
         GuestStorageDiagnostics.reset();
         check(GuestStorageDiagnostics.message(1)==null);
+        GuestStorageDiagnostics.report("main.16.example.obb",false,"missing",10);
+        GuestStorageDiagnostics.report("patch.16.example.obb",false,"missing",11);
+        check(GuestStorageDiagnostics.failureFor("main.16.example.obb",12).name.equals("main.16.example.obb"));
+        GuestStorageDiagnostics.report("main.16.example.obb",true,"",13);
+        check(GuestStorageDiagnostics.failureFor("main.16.example.obb",14)==null);
+        check(GuestStorageDiagnostics.failureFor("patch.16.example.obb",120012)==null);
+        GuestStorageDiagnostics.reset();
         GuestBlackFrameProbe black=new GuestBlackFrameProbe();
         check(!black.observe(false,true,0));
         check(!black.observe(true,true,1000));
@@ -33,6 +40,6 @@ public final class GuestStorageDiagnosticsTest {
         check(GuestBlackFrameProbe.isBlack(new int[]{0xff000000,0x00000000}));
         check(!GuestBlackFrameProbe.isBlack(new int[]{0xff000000,0xff010000}));
         check(!GuestBlackFrameProbe.isBlack(new int[0]));
-        System.out.println("21 storage and black-frame diagnostics checks passed");
+        System.out.println("24 storage and black-frame diagnostics checks passed");
     }
 }

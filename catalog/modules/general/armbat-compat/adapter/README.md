@@ -74,3 +74,7 @@ Patch 0007 initializes the pending-intent bridge from the embedded host
 activity and creates private OBB aliases for both Android path spellings.
 Only GuestPendingIntents and GuestStorage are replaced in classes2.dex;
 the native runtime and other payloads remain pinned.
+
+## Shared OBB recovery (0.3.12)
+
+Apply patch 0008 after 0007. Java and native OBB probes report through the shared supervisor. The ARM64 JNI runtime and DEX are updated together. Device testing pending.

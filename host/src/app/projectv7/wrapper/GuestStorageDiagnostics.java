@@ -37,6 +37,10 @@ public final class GuestStorageDiagnostics {
         if(runtimeFault!=null)return "Guest runtime compatibility error: "+runtimeFault;
         return storageMessage(now);
     }
+    static synchronized Failure failureFor(String path,long now){
+        Failure f=failures.get(name(path));
+        return runtimeFault==null && f!=null && now>=f.time && now-f.time<=MAX_AGE_MS?f:null;
+    }
     static synchronized Failure latestFailure(long now){
         if(runtimeFault!=null)return null;
         Failure last=null;

@@ -63,8 +63,9 @@ class Pv7EngineDetectorTest {
     @Test fun newerUnityAndUnrecognizedEnginesCannotUseTheUnity46Wrapper() {
         val newer = Pv7AppTarget("any", "1", setOf("armeabi-v7a"),
             Pv7EngineFingerprint("unity", "2019.4.2f1", "libunity.so"))
-        assertFalse(Pv7GuestBackend.canBuild(newer))
-        assertFalse(Pv7GuestBackend.canBuild(Pv7AppTarget("any", "1", setOf("armeabi"), null)))
+        assertFalse(Pv7GuestBackend.isUnity(newer))
+        assertTrue(Pv7GuestBackend.isArmbat(newer))
+        assertTrue(Pv7GuestBackend.isArmbat(Pv7AppTarget("any", "1", setOf("armeabi"), null)))
     }
     @Test fun detectsHistoricalCocosVersionStrings() {
         val historical = "prefix\u0000cocos2d-2.1rc0-x-2.1.2\u0000suffix".toByteArray()

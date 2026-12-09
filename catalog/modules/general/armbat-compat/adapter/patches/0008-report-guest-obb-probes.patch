@@ -1,0 +1,310 @@
+diff --git a/app/src/main/java/dev/armbat/GuestDex.kt b/app/src/main/java/dev/armbat/GuestDex.kt
+index 0d2ec60..50ef6e4 100644
+--- a/app/src/main/java/dev/armbat/GuestDex.kt
++++ b/app/src/main/java/dev/armbat/GuestDex.kt
+@@ -76,7 +76,7 @@ import java.util.zip.ZipFile
+ object GuestDex {
+ 
+     /** Bump when the rewrite rules or the cache layout change. */
+-    private const val CACHE_VERSION = 7
++    private const val CACHE_VERSION = 8
+ 
+     private const val CACHE_MARKER = ".ok"
+     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
+@@ -187,7 +187,7 @@ object GuestDex {
+         onStage?.invoke(LaunchStage.DEX_READ)
+         if (!GuestDexScan.containsAny(
+                 file,
+-                rules.map { it.first } + listOf(PENDING_INTENT_CLASS, ENVIRONMENT_CLASS, DEX_CLASS_LOADER_CLASS),
++                rules.map { it.first } + listOf(PENDING_INTENT_CLASS, ENVIRONMENT_CLASS, DEX_CLASS_LOADER_CLASS, "Ljava/io/File;"),
+             )
+         ) {
+             ArmbatLog.i("Armbat", "dex paths: ${file.name} unchanged")
+@@ -568,7 +568,12 @@ object GuestDex {
+     private fun redirect(instruction: Instruction): Instruction? {
+         val reference = (instruction as? ReferenceInstruction)?.reference
+             as? MethodReference ?: return null
+-        val helper = when (reference.definingClass) {
++        val fileProbe = reference.definingClass == "Ljava/io/File;" &&
++            reference.parameterTypes.isEmpty() && reference.name in setOf("exists", "canRead", "isFile", "length") &&
++            instruction.opcode in setOf(Opcode.INVOKE_VIRTUAL, Opcode.INVOKE_VIRTUAL_RANGE)
++        val helper = when {
++            fileProbe -> "Ldev/armbat/GuestStorage;"
++            else -> when (reference.definingClass) {
+             PENDING_INTENT_CLASS ->
+                 GUEST_PENDING_INTENTS.takeIf { reference.name in PENDING_INTENT_FACTORIES }
+             ENVIRONMENT_CLASS ->
+@@ -576,16 +581,17 @@ object GuestDex {
+             SYSTEM_CLASS ->
+                 GUEST_NATIVES.takeIf { reference.name == "load" && isSingleString(reference) }
+             else -> null
++            }
+         } ?: return null
+         val target = ImmutableMethodReference(
+             helper,
+             reference.name,
+-            reference.parameterTypes,
++            if (fileProbe) listOf("Ljava/io/File;") else reference.parameterTypes,
+             reference.returnType,
+         )
+         return when (instruction) {
+             is Instruction35c -> ImmutableInstruction35c(
+-                instruction.opcode,
++                if (fileProbe) Opcode.INVOKE_STATIC else instruction.opcode,
+                 instruction.registerCount,
+                 instruction.registerC,
+                 instruction.registerD,
+@@ -595,7 +601,7 @@ object GuestDex {
+                 target,
+             )
+             is Instruction3rc -> ImmutableInstruction3rc(
+-                instruction.opcode,
++                if (fileProbe) Opcode.INVOKE_STATIC_RANGE else instruction.opcode,
+                 instruction.registerCount,
+                 instruction.startRegister,
+                 target,
+diff --git a/app/src/main/java/dev/armbat/GuestStorage.kt b/app/src/main/java/dev/armbat/GuestStorage.kt
+index 04bd3a6..6a262c1 100644
+--- a/app/src/main/java/dev/armbat/GuestStorage.kt
++++ b/app/src/main/java/dev/armbat/GuestStorage.kt
+@@ -33,6 +33,20 @@ object GuestStorage {
+     private const val FOLDER = "armbat"
+ 
+     @Volatile private var embeddedBase: File? = null
++    private var recoveryHost: java.lang.ref.WeakReference<android.app.Activity>? = null
++    private fun report(file: File, success: Boolean, reason: String) {
++        val base = embeddedBase ?: return
++        if (!file.name.endsWith(".obb", true)) return
++        if (!runCatching { file.canonicalFile.parentFile == File(base, "obb").canonicalFile }.getOrDefault(false)) return
++        val host = recoveryHost?.get() ?: return
++        val required = !success && file.name.startsWith("main.", true)
++        runCatching { host.javaClass.getMethod("reportGuestObbAccess", String::class.java, Boolean::class.javaPrimitiveType, String::class.java, Boolean::class.javaPrimitiveType).invoke(host, file.name, success, reason, required) }
++    }
++    @JvmStatic external fun pollNativeObbAccess(): String?
++    @JvmStatic fun exists(file: File): Boolean = file.exists().also { report(file,it,"missing") }
++    @JvmStatic fun isFile(file: File): Boolean = file.isFile.also { report(file,it,"missing") }
++    @JvmStatic fun canRead(file: File): Boolean = file.canRead().also { report(file,it,if(file.exists()) "unreadable" else "missing") }
++    @JvmStatic fun length(file: File): Long = file.length().also { report(file,it>0,if(file.exists()) "corrupt" else "missing") }
+ 
+     /** The standalone ARMbat app keeps using its user-accessible shared library. */
+     @Suppress("DEPRECATION")
+@@ -44,7 +58,10 @@ object GuestStorage {
+      */
+     @Synchronized
+     fun configureEmbedded(context: Context) {
+-        if (context is android.app.Activity) GuestPendingIntents.configure(context)
++        if (context is android.app.Activity) {
++            recoveryHost = java.lang.ref.WeakReference(context)
++            GuestPendingIntents.configure(context)
++        }
+         if (embeddedBase != null) return
+         val base = File(context.filesDir, "GuestSharedStorage")
+         val privateRoot = File(base, "files/$FOLDER")
+diff --git a/runtime/include/armbat/obb_events.h b/runtime/include/armbat/obb_events.h
+new file mode 100644
+index 0000000..8c3da09
+--- /dev/null
++++ b/runtime/include/armbat/obb_events.h
+@@ -0,0 +1,46 @@
++#pragma once
++#include <cerrno>
++#include <cstdlib>
++#include <mutex>
++#include <map>
++#include <string>
++#include <unistd.h>
++#include <fcntl.h>
++namespace armbat {
++inline std::mutex obb_event_mutex;
++inline std::string obb_event_root;
++inline std::map<std::string,std::string> obb_events;
++inline std::string ObbCanonical(const std::string& path) {
++    char* p=::realpath(path.c_str(),nullptr);
++    if(!p) return {};
++    std::string result(p); std::free(p); return result;
++}
++inline void ConfigureObbEvents(const std::string& root) {
++    std::lock_guard lock(obb_event_mutex);
++    obb_event_root=ObbCanonical(root); obb_events.clear();
++}
++inline void RecordObbAccess(std::string path,int error,bool required,int dir=AT_FDCWD) {
++    if(!path.ends_with(".obb")) return;
++    const int saved=errno;
++    if(!path.empty() && path[0]!='/' && dir!=AT_FDCWD) {
++        auto base=ObbCanonical("/proc/self/fd/"+std::to_string(dir));
++        if(!base.empty()) path=base+"/"+path;
++    }
++    auto slash=path.find_last_of('/');
++    if(slash!=std::string::npos) {
++        auto name=path.substr(slash+1);
++        auto parent=ObbCanonical(path.substr(0,slash));
++        std::lock_guard lock(obb_event_mutex);
++        if(!obb_event_root.empty() && parent==obb_event_root && name.size()<=180 && name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")==std::string::npos && (error==0||error==ENOENT||error==EACCES||error==ENOTDIR)) {
++            if(obb_events.size()>=32) obb_events.erase(obb_events.begin());
++            obb_events[name]=name+"\t"+(error==0?"ok":error==EACCES?"unreadable":"missing")+"\t"+(required&&name.starts_with("main.")?"1":"0");
++        }
++    }
++    errno=saved;
++}
++inline std::string ConsumeObbEvent() {
++    std::lock_guard lock(obb_event_mutex);
++    if(obb_events.empty()) return {};
++    auto it=obb_events.begin(); auto event=it->second; obb_events.erase(it); return event;
++}
++}
+diff --git a/runtime/src/hle/guest_extra.cpp b/runtime/src/hle/guest_extra.cpp
+index 914b656..dfa431c 100644
+--- a/runtime/src/hle/guest_extra.cpp
++++ b/runtime/src/hle/guest_extra.cpp
+@@ -1,3 +1,4 @@
++#include "armbat/obb_events.h"
+ #include <arpa/inet.h>
+ #include <ctype.h>
+ #include <errno.h>
+@@ -826,6 +827,7 @@ void RegisterExtraFunctions(HleRegistry& registry) {
+         std::string path;
+         call.ReadCString(call.Arg(0), path, 4096);
+         const int result = ::access(path.c_str(), call.Arg(1));
++        RecordObbAccess(path,result==0?0:errno,true);
+         if (path.find("ShaderCache") != std::string::npos && LogAllowed("shadercache-access", 40)) {
+             ARMBAT_LOG_INFO("Armbat", "file: access %s mode=%u -> %d errno=%d",
+                                 path.c_str(), call.Arg(1), result, result == 0 ? 0 : errno);
+diff --git a/runtime/src/hle/guest_libc.cpp b/runtime/src/hle/guest_libc.cpp
+index ce7f6ce..c01f72d 100644
+--- a/runtime/src/hle/guest_libc.cpp
++++ b/runtime/src/hle/guest_libc.cpp
+@@ -1,3 +1,4 @@
++#include "armbat/obb_events.h"
+ #include "armbat/guest_libc.h"
+ 
+ #include <android/log.h>
+@@ -1151,6 +1152,7 @@ void GuestLibc::State::Register() {
+         }
+         const int fd = ::openat(static_cast<int>(call.Arg(0)), path.c_str(), flags,
+                                 static_cast<int>(call.Arg(3)));
++        RecordObbAccess(path,fd<0?errno:0,(flags & O_ACCMODE)==O_RDONLY,static_cast<int>(call.Arg(0)));
+         if (fd < 0) {
+             if (traced && LogAllowed("shadercache-openat-fail", 20)) {
+                 ARMBAT_LOG_INFO("Armbat", "file: openat %s failed errno=%d",
+@@ -1205,7 +1207,10 @@ void GuestLibc::State::Register() {
+ 
+     registry.Add("stat", [&self](HleCall& call) {
+         struct stat host {};
+-        if (::stat(ArgString(call, call.Arg(0)).c_str(), &host) != 0) {
++        const auto path=ArgString(call, call.Arg(0));
++        const int result=::stat(path.c_str(), &host);
++        RecordObbAccess(path,result==0?0:errno,true);
++        if (result != 0) {
+             self.Fail(call, errno);
+             call.Return(kEof);
+             return;
+@@ -1220,7 +1225,10 @@ void GuestLibc::State::Register() {
+     });
+     registry.Add("lstat", [&self](HleCall& call) {
+         struct stat host {};
+-        if (::lstat(ArgString(call, call.Arg(0)).c_str(), &host) != 0) {
++        const auto path=ArgString(call, call.Arg(0));
++        const int result=::lstat(path.c_str(), &host);
++        RecordObbAccess(path,result==0?0:errno,true);
++        if (result != 0) {
+             self.Fail(call, errno);
+             call.Return(kEof);
+             return;
+diff --git a/runtime/src/hle/guest_stdio.cpp b/runtime/src/hle/guest_stdio.cpp
+index a7bca2e..b2ca3e3 100644
+--- a/runtime/src/hle/guest_stdio.cpp
++++ b/runtime/src/hle/guest_stdio.cpp
+@@ -1,3 +1,4 @@
++#include "armbat/obb_events.h"
+ #include "armbat/guest_stdio.h"
+ 
+ #include <cerrno>
+@@ -190,6 +191,7 @@ void GuestStdio::State::Register() {
+             return;
+         }
+         std::FILE* stream = std::fopen(path.c_str(), mode.c_str());
++        RecordObbAccess(path,stream?0:errno,!mode.empty() && mode[0]=='r');
+         if (stream == nullptr) {
+             self.Fail(call, errno);
+             call.Return(0);
+diff --git a/runtime/src/hle/hle.cpp b/runtime/src/hle/hle.cpp
+index 7a84d45..7a5e53a 100644
+--- a/runtime/src/hle/hle.cpp
++++ b/runtime/src/hle/hle.cpp
+@@ -1,3 +1,4 @@
++#include "armbat/obb_events.h"
+ #include "armbat/hle.h"
+ 
+ #include <algorithm>
+@@ -1110,6 +1111,7 @@ void RegisterStandardFunctions(HleRegistry& registry) {
+         // 0x8000 here stripped O_NOFOLLOW, not O_LARGEFILE.
+         const int flags = static_cast<int>(call.Arg(1));
+         const int fd = ::open(path.c_str(), flags, static_cast<int>(call.Arg(2)));
++        RecordObbAccess(path,fd<0?errno:0,(flags & O_ACCMODE)==O_RDONLY);
+         if (fd < 0) {
+             const int error = errno;
+             if (traced && LogAllowed("shadercache-open-fail", 20)) {
+diff --git a/runtime/src/jni/armbat_container.cpp b/runtime/src/jni/armbat_container.cpp
+index 99fdbd7..87a61d1 100644
+--- a/runtime/src/jni/armbat_container.cpp
++++ b/runtime/src/jni/armbat_container.cpp
+@@ -1,3 +1,4 @@
++#include "armbat/obb_events.h"
+ #include <jni.h>
+ 
+ #include <android/log.h>
+@@ -110,6 +111,7 @@ std::string EnsureLoaded(const std::string& apk, const std::string& cache,
+     }
+     // Before Start: the kernel's path mapper and the native activity's paths are
+     // built from these, and neither is rebuilt once the guest is up.
++    armbat::ConfigureObbEvents(obb_root);
+     g_container->SetGuestStorage(data_root, obb_root, package_name, shared_root);
+     std::string error;
+     std::string text;
+@@ -807,3 +809,9 @@ Java_dev_armbat_GuestNatives_setActivityParent(JNIEnv* env, jclass /*self*/, job
+                ? JNI_TRUE
+                : JNI_FALSE;
+ }
++
++extern "C" JNIEXPORT jstring JNICALL
++Java_dev_armbat_GuestStorage_pollNativeObbAccess(JNIEnv* env, jclass) {
++    const auto event = armbat::ConsumeObbEvent();
++    return event.empty() ? nullptr : env->NewStringUTF(event.c_str());
++}
+\ No newline at end of file
+diff --git a/runtime/src/kernel/guest_kernel.cpp b/runtime/src/kernel/guest_kernel.cpp
+index 5197fcd..44df782 100644
+--- a/runtime/src/kernel/guest_kernel.cpp
++++ b/runtime/src/kernel/guest_kernel.cpp
+@@ -1,3 +1,4 @@
++#include "armbat/obb_events.h"
+ #include "armbat/guest_kernel.h"
+ 
+ #include <algorithm>
+@@ -1586,6 +1587,7 @@ std::int32_t GuestKernel::Dispatch(std::uint32_t number, const std::uint32_t* ar
+                            ? ::openat(static_cast<int>(args[0]), host_path.c_str(), flags, mode)
+                            : ::open(host_path.c_str(), flags, mode);
+         TracePath(path, host_path, fd < 0 ? -errno : 0);
++        RecordObbAccess(host_path,fd<0?errno:0,(flags & O_ACCMODE)==O_RDONLY,directory);
+         if (fd >= 0) {
+             // A descriptor the guest may only read is served from a window: the
+             // position then lives in the description, not in the host descriptor.
+@@ -1719,6 +1721,7 @@ std::int32_t GuestKernel::Dispatch(std::uint32_t number, const std::uint32_t* ar
+         const bool follow = number == kSysStat || number == kSysStat64;
+         const int result = follow ? ::stat(host_path.c_str(), &host)
+                                   : ::lstat(host_path.c_str(), &host);
++        RecordObbAccess(host_path,result==0?0:errno,true);
+         if (result != 0) {
+             TracePath(guest_path, host_path, -errno);
+             return -errno;
+@@ -1762,7 +1765,9 @@ std::int32_t GuestKernel::Dispatch(std::uint32_t number, const std::uint32_t* ar
+         const int mode = static_cast<int>(args[at ? 2 : 1]);
+         const int flags = at ? static_cast<int>(args[3]) : 0;
+         const std::string host_path = MapPath(ResolveAtPath(std::move(path), directory));
+-        return ::faccessat(directory, host_path.c_str(), mode, flags) == 0 ? 0 : -errno;
++        const int result=::faccessat(directory, host_path.c_str(), mode, flags);
++        RecordObbAccess(host_path,result==0?0:errno,true,directory);
++        return result==0?0:-errno;
+     }
+ 
+     // A game builds its own data tree -- directories, world saves, options --

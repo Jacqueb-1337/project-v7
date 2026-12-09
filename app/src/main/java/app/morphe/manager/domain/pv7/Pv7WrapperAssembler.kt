@@ -92,15 +92,16 @@ class Pv7WrapperAssembler {
         return Pv7LayoutGuest(stagingRoot, staged)
     }
 
-    fun prepareTemplate(assets: AssetManager, backendModule: Pv7ModuleManifest?, destination: File) {
-        val relative = backendModule?.backend?.wrapperTemplate
+    fun prepareTemplate(assets: AssetManager, backendModule: Pv7ModuleManifest?, destination: File, coreModule: Pv7ModuleManifest? = null) {
+        val module = backendModule?.takeIf { it.backend?.wrapperTemplate != null } ?: coreModule
+        val relative = module?.backend?.wrapperTemplate ?: module?.wrapperTemplate
         if (relative == null) {
             assets.open("pv7/templates/pv7-host-template.apk").use { input ->
                 destination.outputStream().use(input::copyTo)
             }
             return
         }
-        val module = requireNotNull(backendModule)
+        requireNotNull(module)
         if (relative !in module.payloadFiles ||
             relative.split('/').any { it.isBlank() || it == "." || it == ".." || '\\' in it }
         ) throw IOException("Wrapper template must be a declared module payload")
@@ -719,7 +720,7 @@ class Pv7WrapperAssembler {
 
             if (sourceRoot.startsWith("file:")) {
                 val payloadRoot = File(sourceRoot.removePrefix("file:"), "payload")
-                module.payloadFiles.filterNot { it == module.backend?.wrapperTemplate }.forEach { relative ->
+                module.payloadFiles.filterNot { it == module.backend?.wrapperTemplate || it == module.wrapperTemplate }.forEach { relative ->
                     val source = safeChild(payloadRoot, relative)
                     if (!source.isFile) {
                         throw IOException("PV7 module payload missing: " + module.id + "/" + relative)
@@ -737,7 +738,7 @@ class Pv7WrapperAssembler {
             val payloadRoot = assetModuleRoot + "/payload"
             if (module.payloadFiles.isNotEmpty()) {
                 val moduleScratch = File(scratchRoot, "module-payloads/" + module.id)
-                module.payloadFiles.filterNot { it == module.backend?.wrapperTemplate }.forEach { relative ->
+                module.payloadFiles.filterNot { it == module.backend?.wrapperTemplate || it == module.wrapperTemplate }.forEach { relative ->
                     val target = safeChild(moduleScratch, relative)
                     target.parentFile?.mkdirs()
                     assets.open(payloadRoot + "/" + relative).use { input ->

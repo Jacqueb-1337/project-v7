@@ -491,7 +491,7 @@ class PatcherWorker(
                     val descriptor = backendModule?.backend
                     val assembler = Pv7WrapperAssembler()
                     val templateApk = File(pv7Work, "pv7-host-template.apk")
-                    assembler.prepareTemplate(applicationContext.assets, backendModule, templateApk)
+                    assembler.prepareTemplate(applicationContext.assets, backendModule, templateApk, pv7BuildPlan.selectedModules.singleOrNull { it.id == "core-compat" })
 
                     fun optionValue(operationType: String): String? =
                         pv7BuildPlan.requiredOptions

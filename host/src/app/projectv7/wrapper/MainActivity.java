@@ -119,6 +119,32 @@ public final class MainActivity extends Activity {
     private boolean moduleFaultProbeUnavailable;
     private Button moduleRestartAction, moduleCopyAction;
 
+    private java.lang.reflect.Method moduleStoragePoll;
+    private boolean moduleStoragePollUnavailable;
+    private void pollModuleStorage(){
+        if(moduleStoragePollUnavailable||moduleClassLoader==null)return;
+        String className=hostProperties.getProperty("pv7.backend.storagePollClass", "");
+        if(className.isEmpty())return;
+        try{
+            if(moduleStoragePoll==null)moduleStoragePoll=Class.forName(className,false,moduleClassLoader)
+                .getMethod(hostProperties.getProperty("pv7.backend.storagePollMethod","pollNativeObbAccess"));
+            for(int i=0;i<32;i++){
+                Object event=moduleStoragePoll.invoke(null);
+                if(!(event instanceof String))break;
+                String[] fields=((String)event).split("\t",-1);
+                if(fields.length==3 && GuestObbImporter.validName(fields[0]))
+                    reportGuestObbAccess(fields[0],"ok".equals(fields[1]),fields[1],"1".equals(fields[2]));
+            }
+        }catch(java.lang.reflect.InvocationTargetException e){
+            if(e.getCause() instanceof UnsatisfiedLinkError)return;
+            moduleStoragePollUnavailable=true;
+            Log.w("PV7HOST","Backend storage poll failed",e);
+        }catch(ReflectiveOperationException|LinkageError e){
+            moduleStoragePollUnavailable=true;
+            Log.w("PV7HOST","Backend storage poll unavailable",e);
+        }
+    }
+
     private void pollModuleFault() {
         if (moduleLauncher == null || moduleFault != null || moduleFaultProbeUnavailable) return;
         try {
@@ -157,7 +183,7 @@ public final class MainActivity extends Activity {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
-        if (moduleBackend && moduleFault != null) return super.dispatchTouchEvent(event);
+        if (moduleBackend && (moduleFault != null || storageRecoveryActive)) return super.dispatchTouchEvent(event);
         if (moduleBackend && moduleContentAttached && moduleInputAdapter != null) {
             try {
                 if (Boolean.TRUE.equals(moduleInputAdapter.invoke(null, this, event))) return true;
@@ -201,8 +227,8 @@ public final class MainActivity extends Activity {
     }
 
     private void updateModuleFocus() {
-        if (moduleLauncher == null || !moduleContentAttached || moduleFault != null) return;
-        boolean paused = pauseOnFocusLoss() && (!activityResumed || !hasWindowFocus());
+        if (moduleLauncher == null || !moduleContentAttached || moduleFault != null || storageRecoveryActive) return;
+        boolean paused = storageRecoveryActive || (pauseOnFocusLoss() && (!activityResumed || !hasWindowFocus()));
         if (modulePaused == paused) return;
         String method = paused ? "pause" : "resume";
         try {
@@ -351,7 +377,7 @@ public final class MainActivity extends Activity {
     private final Runnable moduleLaunch = this::launchModule;
 
     private void launchModule() {
-        if (isFinishing() || isDestroyed()) return;
+        if (isFinishing() || isDestroyed() || storageRecoveryActive) return;
         moduleLaunchStarted = true;
         configureRemoteLan();
         supervisor.postDelayed(moduleStartupTimeout, 30000);
@@ -362,7 +388,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showModuleSettings() {
-        if (isFinishing() || isDestroyed() || moduleSettingsDialog != null) return;
+        if (isFinishing() || isDestroyed() || storageRecoveryActive || moduleSettingsDialog != null) return;
         supervisor.removeCallbacks(moduleLaunch);
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
@@ -457,6 +483,9 @@ public final class MainActivity extends Activity {
     private final Runnable moduleOverlayTick = new Runnable() {
         @Override public void run() {
             if (!activityResumed || isFinishing() || isDestroyed()) return;
+            if (storageRecoveryActive) return;
+            pollModuleStorage();
+            if(storageRecoveryActive)return;
             pollModuleFault();
             if (moduleFault != null || performanceOverlay == null) return;
             android.view.View content = findViewById(android.R.id.content);
@@ -493,7 +522,7 @@ public final class MainActivity extends Activity {
 
     void onModuleStage(String stage) {
         runOnUiThread(() -> {
-            if (isDestroyed() || isFinishing() || moduleStatus == null || moduleContentAttached || moduleFault != null) return;
+            if (isDestroyed() || isFinishing() || moduleStatus == null || moduleContentAttached || moduleFault != null || storageRecoveryActive) return;
             if ("READY".equals(stage)) {
                 supervisor.removeCallbacks(moduleStartupTimeout);
                 moduleSplash.setVisibility(View.GONE);
@@ -631,6 +660,7 @@ public final class MainActivity extends Activity {
     private boolean storageBlackWarning;
     private volatile boolean storageRecoveryActive;
     private GuestStorageRecoveryCard storageCard;
+    private FrameLayout storageRecoveryLayer;
     private static final int REQUEST_OBB_IMPORT=0x7059;
     private static final int REQUEST_GAME_STORAGE=0x705a;
     private String recoveryReason;
@@ -781,11 +811,7 @@ public final class MainActivity extends Activity {
         recoveryBanner.addView(copyBannerReport);
         rootLayout.addView(recoveryBanner,new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL));
         recoveryBanner.setVisibility(View.GONE);
-        storageCard=new GuestStorageRecoveryCard(this,this::pickRecoveryObb,this::openRecoveryStorage,
-            () -> restartGuestProcess("storage recovery"));
-        FrameLayout.LayoutParams cardParams=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
-        cardParams.setMargins(dp(16),0,dp(16),dp(12));
-        rootLayout.addView(storageCard,cardParams);
+        attachStorageRecoveryCard(rootLayout);
         compatibilityCard=new GuestCompatibilityCard(this);
         FrameLayout.LayoutParams decisionParams=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
         decisionParams.setMargins(dp(16),0,dp(16),dp(12));
@@ -1156,19 +1182,52 @@ public final class MainActivity extends Activity {
         dialog.getWindow().setLayout(-1,-1);
     }
 
+    private void attachStorageRecoveryCard(FrameLayout root){
+        storageCard=new GuestStorageRecoveryCard(this,this::pickRecoveryObb,this::openRecoveryStorage,
+            () -> restartGuestProcess("storage recovery"));
+        FrameLayout.LayoutParams params=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+        params.setMargins(dp(16),0,dp(16),dp(12));
+        storageRecoveryLayer=new FrameLayout(this);
+        storageRecoveryLayer.setClickable(true);
+        storageRecoveryLayer.setVisibility(View.GONE);
+        storageRecoveryLayer.addView(storageCard,params);
+        root.addView(storageRecoveryLayer,new FrameLayout.LayoutParams(-1,-1));
+    }
+
+    /** Stable backend contract: only report real guest OBB access; required means recovery is needed. */
+    public void reportGuestObbAccess(String path,boolean success,String reason,boolean required){
+        GuestStorageDiagnostics.report(path,success,reason,SystemClock.elapsedRealtime());
+        if(!success && required)supervisor.postDelayed(()->{
+            if(!isFinishing()&&!isDestroyed()&&!restartingGuest)
+                showStorageRecovery(GuestStorageDiagnostics.failureFor(path,SystemClock.elapsedRealtime()));
+        },750);
+    }
+
     private void showStorageRecovery(GuestStorageDiagnostics.Failure failure){
-        if(failure==null||!GuestObbImporter.validName(failure.name))return;
+        if(storageRecoveryActive||failure==null||!GuestObbImporter.validName(failure.name))return;
         if(!storageRecoveryActive){
             storageRecoveryActive=true;
             recoveryReason=failure.reason;
             blackFrameProbe.reset();
-            startupStageCaption.setVisibility(View.GONE);
-            recoveryBanner.setVisibility(View.GONE);
-            guestOverlay.setVisibility(View.GONE);
+            if(startupStageCaption!=null)startupStageCaption.setVisibility(View.GONE);
+            if(recoveryBanner!=null)recoveryBanner.setVisibility(View.GONE);
+            if(guestOverlay!=null)guestOverlay.setVisibility(View.GONE);
             if(performanceOverlay!=null)performanceOverlay.stop();
-            setGuestBackgrounded(true);
-            setEngineRunning(false);
+            if(moduleBackend){
+                supervisor.removeCallbacks(moduleLaunch);
+                supervisor.removeCallbacks(moduleStartupTimeout);
+                if(moduleLauncher!=null){
+                    try{moduleLauncher.getClass().getMethod("pause").invoke(moduleLauncher);modulePaused=true;}
+                    catch(ReflectiveOperationException e){Log.w("PV7HOST","Backend pause failed",e);}
+                }
+                if(moduleSplash!=null)moduleSplash.setVisibility(View.GONE);
+            }else{
+                setGuestBackgrounded(true);
+                setEngineRunning(false);
+            }
         }
+        storageRecoveryLayer.setVisibility(View.VISIBLE);
+        storageRecoveryLayer.bringToFront();
         storageCard.showFailure(failure);
     }
 
@@ -1354,7 +1413,7 @@ public final class MainActivity extends Activity {
                     lastGuestProgress = now;
                     sawGuestFrame = true;
                     showingRecovery = false;
-                    recoveryBanner.setVisibility(View.GONE);
+                    if(recoveryBanner!=null)recoveryBanner.setVisibility(View.GONE);
                     if(!storageBlackWarning)guestOverlay.setVisibility(View.GONE);
                     copyRecoveryReport.setVisibility(View.GONE);
                 }
@@ -1362,7 +1421,7 @@ public final class MainActivity extends Activity {
                 performanceOverlay.update(count,gameBufferWidth,gameBufferHeight,guestLoopReached&&!showingRecovery);
             } catch (UnsatisfiedLinkError unavailable) {
                 heartbeatAvailable = false;
-                guestOverlay.setVisibility(View.GONE);
+                if(guestOverlay!=null)guestOverlay.setVisibility(View.GONE);
                 Log.w("PV7HOST", "Guest heartbeat unavailable in this native module");
             }
         }
@@ -1376,7 +1435,7 @@ public final class MainActivity extends Activity {
             startupStageCaption.setText(stage+"...");
             startupStageCaption.setVisibility(sawGuestFrame?View.VISIBLE:View.GONE);
         } else {
-            startupStageCaption.setVisibility(View.GONE);
+            if(startupStageCaption!=null)startupStageCaption.setVisibility(View.GONE);
         }
         if (lastGuestProgress == 0L) lastGuestProgress = now;
         if (guestPreparationFailed || (!baselineRunning && !guestPreparationRunning && !restartWhenStopped && sawGuestFrame)) {
@@ -1391,6 +1450,7 @@ public final class MainActivity extends Activity {
         if (restartingGuest || isFinishing() || obbImportWorker!=null || choosingObb) return;
         restartingGuest = true;
         if(storageCard!=null)storageCard.setVisibility(View.GONE);
+        if(storageRecoveryLayer!=null)storageRecoveryLayer.setVisibility(View.GONE);
         if(startupStageCaption!=null)startupStageCaption.setVisibility(View.GONE);
         if(recoveryBanner!=null)recoveryBanner.setVisibility(View.GONE);
         if(performanceOverlay!=null)performanceOverlay.stop();
@@ -1436,7 +1496,8 @@ public final class MainActivity extends Activity {
                 return;
             }
             if(storageRecoveryActive){
-                guestOverlay.setVisibility(View.GONE);
+                if(guestOverlay!=null)guestOverlay.setVisibility(View.GONE);
+                if(storageRecoveryLayer!=null)storageRecoveryLayer.setVisibility(View.VISIBLE);
                 storageCard.setVisibility(View.VISIBLE);
                 storageCard.result(false,"Could not restart guest. Try again.");
             } else showLostGuest();
@@ -1487,9 +1548,13 @@ public final class MainActivity extends Activity {
                 && !"unity".equals(hostProperties.getProperty("guest.engine"));
         if (moduleBackend) {
             showModuleStartup();
+            attachStorageRecoveryCard((FrameLayout)getWindow().getDecorView());
             performanceOverlay = new PerformanceOverlay(this, (FrameLayout) getWindow().getDecorView());
             performanceOverlay.configure(PerformanceOverlay.Settings.read(getPreferencesStore()));
-            supervisor.postDelayed(moduleLaunch, 3000);
+            if(savedInstanceState!=null && GuestObbImporter.validName(savedInstanceState.getString("pv7.recovery.obb"))) {
+                choosingObb=savedInstanceState.getBoolean("pv7.recovery.picking");
+                showStorageRecovery(new GuestStorageDiagnostics.Failure(savedInstanceState.getString("pv7.recovery.obb"),savedInstanceState.getString("pv7.recovery.reason","missing"),SystemClock.elapsedRealtime()));
+            } else supervisor.postDelayed(moduleLaunch, 3000);
             return;
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -1647,6 +1712,7 @@ public final class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if(storageRecoveryActive)return;
         if (moduleBackend && Boolean.TRUE.equals(invokeModuleHook("pv7.backend.backMethod"))) return;
         super.onBackPressed();
     }
