@@ -23,7 +23,7 @@ public final class GuestStorageDiagnostics {
         return s.length()<=180 && s.toLowerCase(Locale.ROOT).endsWith(".obb")
             && s.matches("[A-Za-z0-9._-]+")?s:"";
     }
-    /** Call only after an actual guest request; a directory scan is not evidence. */
+    /** Call only after actual guest access; a backend may use the reserved directory marker for an unsuccessful expansion directory scan. */
     public static synchronized void report(String path,boolean success,String reason,long now){
         String key=name(path);if(key.isEmpty())return;
         failures.remove(key);
@@ -53,7 +53,7 @@ public final class GuestStorageDiagnostics {
         if(last==null)return null;
         String detail="missing".equals(last.reason)?"could not be found":
             "corrupt".equals(last.reason)?"appears corrupt":"could not be read";
-        return "Possible missing or invalid game data\nRequested OBB: "+last.name+
+        return "Possible missing or invalid game data\nRequested OBB: "+(".pv7-directory.obb".equals(last.name)?"expansion directory (filename unknown)":last.name)+
             "\nThe file "+detail+". Check PV7 Game Storage / obb, then restart the guest.";
     }
 }

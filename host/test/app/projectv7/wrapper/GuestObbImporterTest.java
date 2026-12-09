@@ -9,6 +9,11 @@ public final class GuestObbImporterTest {
         try(ZipOutputStream z=new ZipOutputStream(bytes)){z.putNextEntry(new ZipEntry("assets/game"));z.write(123);z.closeEntry();}
         byte[] data=bytes.toByteArray();
         String name="main.16.test.game.obb";
+        check(GuestObbImporter.importName(GuestObbImporter.DIRECTORY_REQUEST,name,"test.game").equals(name));
+        check(GuestObbImporter.importName(name,"renamed.bin","test.game").equals(name));
+        for(String bad:new String[]{"../main.1.test.game.obb","main.1.other.game.obb",".pv7-directory.obb","data.zip"}){
+            try{GuestObbImporter.importName(GuestObbImporter.DIRECTORY_REQUEST,bad,"test.game");throw new AssertionError();}catch(IOException expected){}
+        }
         try{
             File f=GuestObbImporter.copy(new ByteArrayInputStream(data),root,name,data.length,true,null);
             check(f.getName().equals(name));check(f.length()==data.length);

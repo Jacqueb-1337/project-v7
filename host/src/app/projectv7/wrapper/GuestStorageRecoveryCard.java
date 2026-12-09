@@ -52,7 +52,7 @@ final class GuestStorageRecoveryCard extends LinearLayout {
         LinearLayout file=new LinearLayout(ctx);file.setOrientation(VERTICAL);file.setPadding(dp(12),dp(12),dp(12),dp(12));
         file.setBackground(shape(0xff252527,0,10));file.addView(text("Required file",12,0xffb5b5b8,false));
         filename=text("",14,0xfff4f4f4,true);filename.setTextIsSelectable(true);file.addView(filename,row(4));details.addView(file,row(12));
-        details.addView(text("PV7 uses its own game storage instead of Android/obb. Select your original OBB file. The imported copy will automatically be renamed to the required filename.",14,0xffededee,false),row(12));
+        details.addView(text("PV7 uses its own game storage instead of Android/obb. Select your original OBB file. If the guest requested a specific filename, PV7 will rename the copy; otherwise the original filename is preserved.",14,0xffededee,false),row(12));
         importButton=action("Import OBB file",0xff3567c9,0,imp);details.addView(importButton,row(14));
         storageButton=action("Open game storage",0xff1c1c1e,0xff3a3a3c,storage);details.addView(storageButton,row(9));
         progress=new ProgressBar(ctx,null,android.R.attr.progressBarStyleHorizontal);progress.setVisibility(GONE);details.addView(progress,row(10));
@@ -64,9 +64,9 @@ final class GuestStorageRecoveryCard extends LinearLayout {
     void showFailure(GuestStorageDiagnostics.Failure f){
         if(f==null)return;
         if(expected.equals(f.name)&&getVisibility()==VISIBLE)return;
-        expected=f.name;filename.setText(expected);
+        expected=f.name;boolean directory=GuestObbImporter.DIRECTORY_REQUEST.equals(expected);filename.setText(directory?"Original game OBB (filename not yet known)":expected);
         title.setText("missing".equals(f.reason)?"Missing game data":"Invalid game data");
-        summary.setText(("missing".equals(f.reason)?"Required OBB is missing: ":"Required OBB cannot be read: ")+expected);
+        summary.setText(directory?"The guest found no readable OBB in its expansion directory.":("missing".equals(f.reason)?"Required OBB is missing: ":"Required OBB cannot be read: ")+expected);
         status.setVisibility(GONE);progress.setVisibility(GONE);importButton.setText("Import OBB file");
         setVisibility(VISIBLE);expand(false,false);
     }

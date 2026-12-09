@@ -1275,20 +1275,21 @@ public final class MainActivity extends Activity {
         obbImportWorker=new Thread(()->{
             boolean success=false;String message;
             try{
-                long size=-1;
-                try(android.database.Cursor c=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.SIZE},null,null,null)){
-                    if(c!=null&&c.moveToFirst()&&!c.isNull(0))size=c.getLong(0);
+                long size=-1; String displayName=null;
+                try(android.database.Cursor c=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.SIZE,android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){
+                    if(c!=null&&c.moveToFirst()){if(!c.isNull(0))size=c.getLong(0); if(!c.isNull(1))displayName=c.getString(1);}
                 }catch(RuntimeException unavailable){}
+                final String destinationName=GuestObbImporter.importName(expected,displayName,hostProperties.getProperty("guest.package",""));
                 final long total=size;
                 File directory=new File(getFilesDir(),"GuestSharedStorage/obb");
                 File privateRoot=getFilesDir().getCanonicalFile();
                 if(!directory.getCanonicalPath().startsWith(privateRoot.getPath()+File.separator))
                     throw new java.io.IOException("Unsafe storage directory.");
                 try(InputStream input=getContentResolver().openInputStream(uri)){
-                    GuestObbImporter.copy(input,directory,expected,total,cocosBackend,bytes ->
+                    GuestObbImporter.copy(input,directory,destinationName,total,cocosBackend,bytes ->
                         runOnUiThread(()->{if(!isDestroyed()&&obbImportWorker!=null)storageCard.importing(bytes,total);}));
                 }
-                success=true;message="Imported as "+expected+". Restart the guest to load it.";
+                success=true;message="Imported as "+destinationName+". Restart the guest to load it.";
             }catch(Exception failure){
                 Log.w("PV7HOST","OBB import failed",failure);
                 message=failure.getMessage()==null?"Could not import selected file.":failure.getMessage();

@@ -1,0 +1,123 @@
+diff --git a/app/src/main/java/dev/armbat/GuestDex.kt b/app/src/main/java/dev/armbat/GuestDex.kt
+index 50ef6e4..cbf5890 100644
+--- a/app/src/main/java/dev/armbat/GuestDex.kt
++++ b/app/src/main/java/dev/armbat/GuestDex.kt
+@@ -76,7 +76,7 @@ import java.util.zip.ZipFile
+ object GuestDex {
+ 
+     /** Bump when the rewrite rules or the cache layout change. */
+-    private const val CACHE_VERSION = 8
++    private const val CACHE_VERSION = 9
+ 
+     private const val CACHE_MARKER = ".ok"
+     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
+@@ -569,7 +569,9 @@ object GuestDex {
+         val reference = (instruction as? ReferenceInstruction)?.reference
+             as? MethodReference ?: return null
+         val fileProbe = reference.definingClass == "Ljava/io/File;" &&
+-            reference.parameterTypes.isEmpty() && reference.name in setOf("exists", "canRead", "isFile", "length") &&
++            ((reference.parameterTypes.isEmpty() && reference.name in setOf("exists", "canRead", "isFile", "length", "list", "listFiles")) ||
++             (reference.name in setOf("list", "listFiles") && reference.parameterTypes.map { it.toString() } == listOf("Ljava/io/FilenameFilter;")) ||
++             (reference.name == "listFiles" && reference.parameterTypes.map { it.toString() } == listOf("Ljava/io/FileFilter;"))) &&
+             instruction.opcode in setOf(Opcode.INVOKE_VIRTUAL, Opcode.INVOKE_VIRTUAL_RANGE)
+         val helper = when {
+             fileProbe -> "Ldev/armbat/GuestStorage;"
+@@ -586,7 +588,7 @@ object GuestDex {
+         val target = ImmutableMethodReference(
+             helper,
+             reference.name,
+-            if (fileProbe) listOf("Ljava/io/File;") else reference.parameterTypes,
++            if (fileProbe) listOf("Ljava/io/File;") + reference.parameterTypes else reference.parameterTypes,
+             reference.returnType,
+         )
+         return when (instruction) {
+diff --git a/app/src/main/java/dev/armbat/GuestStorage.kt b/app/src/main/java/dev/armbat/GuestStorage.kt
+index 6a262c1..d51907c 100644
+--- a/app/src/main/java/dev/armbat/GuestStorage.kt
++++ b/app/src/main/java/dev/armbat/GuestStorage.kt
+@@ -42,6 +42,20 @@ object GuestStorage {
+         val required = !success && file.name.startsWith("main.", true)
+         runCatching { host.javaClass.getMethod("reportGuestObbAccess", String::class.java, Boolean::class.javaPrimitiveType, String::class.java, Boolean::class.javaPrimitiveType).invoke(host, file.name, success, reason, required) }
+     }
++    private fun reportDirectory(file: File) {
++        val base = embeddedBase ?: return
++        if (!runCatching { file.canonicalFile == File(base, "obb").canonicalFile }.getOrDefault(false)) return
++        val host = recoveryHost?.get() ?: return
++        val entries = file.listFiles()
++        val present = entries?.any { it.isFile && it.name.endsWith(".obb", true) && it.canRead() } == true
++        val reason = if (entries == null && file.exists()) "unreadable" else "missing"
++        runCatching { host.javaClass.getMethod("reportGuestObbAccess", String::class.java, Boolean::class.javaPrimitiveType, String::class.java, Boolean::class.javaPrimitiveType).invoke(host, ".pv7-directory.obb", present, reason, !present) }
++    }
++    @JvmStatic fun list(file: File): Array<String>? = file.list().also { reportDirectory(file) }
++    @JvmStatic fun list(file: File, filter: java.io.FilenameFilter?): Array<String>? = file.list(filter).also { reportDirectory(file) }
++    @JvmStatic fun listFiles(file: File): Array<File>? = file.listFiles().also { reportDirectory(file) }
++    @JvmStatic fun listFiles(file: File, filter: java.io.FilenameFilter?): Array<File>? = file.listFiles(filter).also { reportDirectory(file) }
++    @JvmStatic fun listFiles(file: File, filter: java.io.FileFilter?): Array<File>? = file.listFiles(filter).also { reportDirectory(file) }
+     @JvmStatic external fun pollNativeObbAccess(): String?
+     @JvmStatic fun exists(file: File): Boolean = file.exists().also { report(file,it,"missing") }
+     @JvmStatic fun isFile(file: File): Boolean = file.isFile.also { report(file,it,"missing") }
+diff --git a/runtime/include/armbat/obb_events.h b/runtime/include/armbat/obb_events.h
+index 8c3da09..e86c94c 100644
+--- a/runtime/include/armbat/obb_events.h
++++ b/runtime/include/armbat/obb_events.h
+@@ -6,6 +6,8 @@
+ #include <string>
+ #include <unistd.h>
+ #include <fcntl.h>
++#include <dirent.h>
++#include <sys/stat.h>
+ namespace armbat {
+ inline std::mutex obb_event_mutex;
+ inline std::string obb_event_root;
+@@ -38,6 +40,27 @@ inline void RecordObbAccess(std::string path,int error,bool required,int dir=AT_
+     }
+     errno=saved;
+ }
++inline void RecordObbDirectory(int fd) {
++    const int saved=errno;
++    const auto path=ObbCanonical("/proc/self/fd/"+std::to_string(fd));
++    std::lock_guard lock(obb_event_mutex);
++    if(!path.empty() && path==obb_event_root){
++        DIR* stream=::opendir(path.c_str());
++        bool present=false, readable=stream!=nullptr;
++        if(stream){
++            while(auto* entry=::readdir(stream)){
++                std::string name(entry->d_name);
++                struct stat info{};
++                if(name.ends_with(".obb") && ::fstatat(::dirfd(stream),name.c_str(),&info,0)==0 && S_ISREG(info.st_mode) && ::faccessat(::dirfd(stream),name.c_str(),R_OK,0)==0){present=true;break;}
++            }
++            ::closedir(stream);
++        }
++        const std::string key=".pv7-directory.obb";
++        if(obb_events.size()>=32)obb_events.erase(obb_events.begin());
++        obb_events[key]=key+"\t"+(present?"ok\t0":readable?"missing\t1":"unreadable\t1");
++    }
++    errno=saved;
++}
+ inline std::string ConsumeObbEvent() {
+     std::lock_guard lock(obb_event_mutex);
+     if(obb_events.empty()) return {};
+diff --git a/runtime/src/hle/guest_libc.cpp b/runtime/src/hle/guest_libc.cpp
+index c01f72d..cdfff34 100644
+--- a/runtime/src/hle/guest_libc.cpp
++++ b/runtime/src/hle/guest_libc.cpp
+@@ -1334,6 +1334,7 @@ void GuestLibc::State::Register() {
+             return;
+         }
+         dirent* entry = ::readdir(self.dirs[index]);
++        if(entry==nullptr)RecordObbDirectory(::dirfd(self.dirs[index]));
+         if (entry == nullptr) {
+             call.Return(0);
+             return;
+diff --git a/runtime/src/kernel/guest_kernel.cpp b/runtime/src/kernel/guest_kernel.cpp
+index 44df782..7ced8c8 100644
+--- a/runtime/src/kernel/guest_kernel.cpp
++++ b/runtime/src/kernel/guest_kernel.cpp
+@@ -3747,6 +3747,7 @@ std::int32_t GuestKernel::Dispatch(std::uint32_t number, const std::uint32_t* ar
+         // linux_dirent64 is ABI-identical on 32-bit and 64-bit Linux, and the
+         // descriptor is the host's own, so the call passes straight through.
+         const long result = ::syscall(SYS_getdents64, fd, arena_.Ptr(buffer), length);
++        if(result==0)RecordObbDirectory(fd);
+         if (result < 0) {
+             return -errno;
+         }

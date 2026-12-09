@@ -5,13 +5,20 @@ import java.util.zip.ZipFile;
 
 final class GuestObbImporter {
     interface Progress { void update(long bytes); }
+    static final String DIRECTORY_REQUEST=".pv7-directory.obb";
     private GuestObbImporter(){}
+    static String importName(String expected,String displayName,String guestPackage)throws IOException{
+        if(!DIRECTORY_REQUEST.equals(expected))return expected;
+        if(!validName(displayName)||guestPackage==null||guestPackage.isEmpty()||!displayName.matches("(?:main|patch)\\.[0-9]+\\."+java.util.regex.Pattern.quote(guestPackage)+"\\.obb"))
+            throw new IOException("Select the original main or patch OBB for "+guestPackage+" (keep its original filename).");
+        return displayName;
+    }
     static boolean validName(String s){
         return s!=null && s.length()>4 && s.length()<=180 &&
             s.matches("[A-Za-z0-9._-]+") && s.toLowerCase(java.util.Locale.ROOT).endsWith(".obb");
     }
     static File copy(InputStream input,File directory,String expected,long size,boolean zipRequired,Progress progress)throws IOException {
-        if(input==null||!validName(expected))throw new IOException("Invalid expansion request.");
+        if(input==null||!validName(expected)||DIRECTORY_REQUEST.equals(expected))throw new IOException("Invalid expansion request.");
         if(!directory.isDirectory()&&!directory.mkdirs())throw new IOException("Could not prepare storage.");
         File root=directory.getCanonicalFile(),target=new File(root,expected);
         if(!target.equals(target.getCanonicalFile()))throw new IOException("Unsafe destination.");
