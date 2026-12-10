@@ -82,3 +82,30 @@ Apply patch 0008 after 0007. Java and native OBB probes report through the share
 ## Directory-based OBB detection (0.3.13)
 
 Apply patch 0009 after 0008. Java list/listFiles and native readdir/getdents64 report an empty mapped expansion directory using the reserved .pv7-directory.obb marker. Requires core 1.1.1 for importing without an exact filename.
+
+## Guest toast window attribution
+
+Apply patch 0010 after the existing runtime patches. Android's ToastPresenter
+uses the context package in the actual toast window attributes, so a guest
+package distinct from the installed wrapper can cause a SecurityException.
+The patch attributes only direct framework toast package queries to the actual
+host package and preserves normal guest identity, resources, and storage.
+It does not change external service binding or billing policy.
+
+Run the GuestToastAttributionTest unit tests and test real guest text and
+custom toasts with different host/guest package IDs on Android 16. Also check
+that ordinary guest identity, resources, dialogs, and storage remain intact.
+Rebuild and verify the runtime DEX payload and update its hashes and module
+version together before releasing. The source patch alone is not a new module
+binary.
+
+The 0.3.14 candidate uses a method-only DEX transplant from the compiled
+GuestContext.getPackageName implementation and the new GuestToastAttribution
+class. MergeToast.java (dexlib2 3.0.3 and Guava 32.0.1-android) verifies the
+expected class inventory and rejects synthetic dependencies in the getter.
+Compile patch 0010 against the existing ARMbat integration checkout, then D8
+the two Kotlin classes and run MergeToast with the 0.3.13 classes2.dex,
+the D8 patch dex, and an output dex. Do not use this on a different baseline
+without inspecting the method and its dependencies. Kotlin compile, eight
+compiled-helper cases and catalog validation passed. Android device testing
+is still required before release.

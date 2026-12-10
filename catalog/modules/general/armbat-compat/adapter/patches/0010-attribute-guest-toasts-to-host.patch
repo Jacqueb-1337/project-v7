@@ -1,0 +1,87 @@
+diff --git a/app/src/main/java/dev/armbat/GuestLauncher.kt b/app/src/main/java/dev/armbat/GuestLauncher.kt
+--- a/app/src/main/java/dev/armbat/GuestLauncher.kt
++++ b/app/src/main/java/dev/armbat/GuestLauncher.kt
+@@ -324,7 +324,18 @@
+          * name also have to be the archive's, or they point at the container's
+          * (nonexistent) external directory.
+          */
+-        override fun getPackageName(): String = guestPackage
++        override fun getPackageName(): String {
++            val hostPackage = baseContext.packageName
++            if (guestPackage == hostPackage) return guestPackage
++            // ToastPresenter copies Context.getPackageName() into the actual
++            // window attributes. That window belongs to the installed host UID,
++            // not the archive. Keep every other guest package query unchanged.
++            return if (GuestToastAttribution.isToastQuery(Thread.currentThread().stackTrace)) {
++                hostPackage
++            } else {
++                guestPackage
++            }
++        }
+ 
+         /** The virtual screen the application was written for, not the panel. */
+         override fun getDisplay(): Display = guestDisplay
+diff --git a/app/src/main/java/dev/armbat/GuestToastAttribution.kt b/app/src/main/java/dev/armbat/GuestToastAttribution.kt
+new file mode 100644
+--- /dev/null
++++ b/app/src/main/java/dev/armbat/GuestToastAttribution.kt
+@@ -0,0 +1,27 @@
++package dev.armbat
++
++/** Host identity is needed only by the framework when it attributes a toast. */
++internal object GuestToastAttribution {
++    private const val GUEST_CONTEXT = "dev.armbat.GuestLauncher\$GuestContext"
++    private val contextDelegates = setOf(
++        "android.content.ContextWrapper",
++        "android.view.ContextThemeWrapper",
++        "android.app.Activity",
++        "android.app.Application",
++    )
++
++    fun isToastQuery(stack: Array<StackTraceElement>): Boolean {
++        val boundary = stack.indexOfFirst {
++            it.className == GUEST_CONTEXT && it.methodName == "getPackageName"
++        }
++        if (boundary < 0) return false
++        // Only the immediate framework consumer matters. A guest callback
++        // invoked by Toast must still see the guest's own package name.
++        val caller = stack.drop(boundary + 1).firstOrNull {
++            it.methodName != "getPackageName" || it.className !in contextDelegates
++        } ?: return false
++        return caller.className == "android.widget.Toast" ||
++            caller.className == "android.widget.Toast\$TN" ||
++            caller.className == "android.widget.ToastPresenter"
++    }
++}
+diff --git a/app/src/test/java/dev/armbat/GuestToastAttributionTest.kt b/app/src/test/java/dev/armbat/GuestToastAttributionTest.kt
+new file mode 100644
+--- /dev/null
++++ b/app/src/test/java/dev/armbat/GuestToastAttributionTest.kt
+@@ -0,0 +1,27 @@
++package dev.armbat
++
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class GuestToastAttributionTest {
++    private fun f(c: String, m: String) = StackTraceElement(c, m, "Test.kt", 1)
++    private val boundary = f("dev.armbat.GuestLauncher\$GuestContext", "getPackageName")
++    private val delegate = f("android.content.ContextWrapper", "getPackageName")
++    private val presenter = f("android.widget.ToastPresenter", "<init>")
++    private val app = f("example.game.MainActivity", "loadResources")
++
++    @Test fun frameworkToastUsesHost() {
++        assertTrue(GuestToastAttribution.isToastQuery(arrayOf(boundary, delegate, presenter, app)))
++        assertTrue(GuestToastAttribution.isToastQuery(arrayOf(boundary, f("android.widget.Toast", "<init>"), app)))
++        assertTrue(GuestToastAttribution.isToastQuery(arrayOf(boundary, f("android.widget.Toast\$TN", "handleShow"), app)))
++    }
++
++    @Test fun guestAndOtherFrameworkQueriesKeepGuest() {
++        assertFalse(GuestToastAttribution.isToastQuery(arrayOf(boundary, delegate, app, presenter)))
++        assertFalse(GuestToastAttribution.isToastQuery(arrayOf(boundary, f("android.content.pm.PackageManager", "getPackageInfo"))))
++        assertFalse(GuestToastAttribution.isToastQuery(arrayOf(boundary, f("android.widget.ToastLike", "show"))))
++        assertFalse(GuestToastAttribution.isToastQuery(arrayOf(presenter)))
++        assertFalse(GuestToastAttribution.isToastQuery(arrayOf(boundary, delegate)))
++    }
++}
