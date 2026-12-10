@@ -1,0 +1,25 @@
+{
+  "id": "armbat-play-billing",
+  "name": "Google Play Billing Compatibility",
+  "version": "0.1.0",
+  "kind": "general",
+  "category": "Engine compatibility",
+  "description": "Experimental opt-in connection to the genuine installed Google Play billing service for existing purchases. Requires matching original package identity; Google Play decides purchase eligibility. No purchase bypass.",
+  "targets": {
+    "abis": [
+      "armeabi",
+      "armeabi-v7a"
+    ],
+    "engines": [
+      "armbat"
+    ]
+  },
+  "dependencies": [
+    "armbat-compat"
+  ],
+  "suggestedWhenMatched": false,
+  "operations": [],
+  "payloadFiles": [
+    "assets/pv7/play-billing.enabled"
+  ]
+}

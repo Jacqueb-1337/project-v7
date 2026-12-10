@@ -1,0 +1,108 @@
+diff --git a/app/src/main/java/dev/armbat/GuestLauncher.kt b/app/src/main/java/dev/armbat/GuestLauncher.kt
+--- a/app/src/main/java/dev/armbat/GuestLauncher.kt
++++ b/app/src/main/java/dev/armbat/GuestLauncher.kt
+@@ -586,6 +586,10 @@
+         }
+ 
+         override fun bindService(service: Intent, conn: ServiceConnection, flags: Int): Boolean {
++            if (GuestPlayBilling.bind(baseContext, guestPackage, guestArchive?.packageName,
++                    service, conn, flags)) {
++                return true
++            }
+             refuseService("bindService", service)
+             return false
+         }
+diff --git a/app/src/main/java/dev/armbat/GuestPlayBilling.kt b/app/src/main/java/dev/armbat/GuestPlayBilling.kt
+new file mode 100644
+--- /dev/null
++++ b/app/src/main/java/dev/armbat/GuestPlayBilling.kt
+@@ -0,0 +1,54 @@
++package dev.armbat
++
++import android.content.ComponentName
++import android.content.Context
++import android.content.Intent
++import android.content.ServiceConnection
++import android.content.pm.ApplicationInfo
++import android.content.pm.PackageManager
++
++/** Opt-in access to the installed system Play Store's real billing service. */
++internal object GuestPlayBilling {
++    private const val STORE = "com.android.vending"
++    private const val ACTION = "com.android.vending.billing.InAppBillingService.BIND"
++    private const val PERMISSION = "com.android.vending.BILLING"
++    private const val MARKER = "pv7/play-billing.enabled"
++
++    // Keep the caller identity truthful. Android and Google Play retain all
++    // permissions, signing checks, purchase responses and entitlement decisions.
++    fun eligible(enabled: Boolean, host: String, guest: String, archive: String?,
++                 action: String?, target: String?, componentPackage: String?, flags: Int): Boolean =
++        enabled && archive != null && host == archive && guest == archive &&
++            action == ACTION && (target == STORE || (target == null && componentPackage == STORE)) &&
++            (componentPackage == null || componentPackage == STORE) &&
++            flags == Context.BIND_AUTO_CREATE
++
++    fun bind(host: Context, guest: String, archive: String?, service: Intent,
++             conn: ServiceConnection, flags: Int): Boolean {
++        // Refuse unrelated IPC before consulting assets or PackageManager.
++        if (service.action != ACTION || service.selector != null ||
++            service.data != null || service.type != null) return false
++        val enabled = runCatching { host.assets.open(MARKER).use { true } }.getOrDefault(false)
++        if (!eligible(enabled, host.packageName, guest, archive, service.action,
++                service.`package`, service.component?.packageName, flags)) return false
++        if (host.checkSelfPermission(PERMISSION) != PackageManager.PERMISSION_GRANTED) return false
++        return try {
++            // No guest-provided extras, component or URI grants are forwarded.
++            val request = Intent(ACTION).setPackage(STORE)
++            val resolved = host.packageManager.resolveService(request, PackageManager.MATCH_SYSTEM_ONLY)
++                ?.serviceInfo ?: return false
++            val info = resolved.applicationInfo ?: return false
++            if (resolved.packageName != STORE || !resolved.exported || !resolved.enabled ||
++                !info.enabled || (info.flags and (ApplicationInfo.FLAG_SYSTEM or
++                    ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) == 0) return false
++            val component = ComponentName(resolved.packageName, resolved.name)
++            if (service.component != null && service.component != component) return false
++            request.component = component
++            // Same host context as ContextWrapper.unbindService; no proxy binder.
++            host.bindService(request, conn, flags)
++        } catch (e: RuntimeException) {
++            ArmbatLog.i("Armbat", "Google Play billing bind rejected by platform")
++            false
++        }
++    }
++}
+diff --git a/app/src/test/java/dev/armbat/GuestPlayBillingTest.kt b/app/src/test/java/dev/armbat/GuestPlayBillingTest.kt
+new file mode 100644
+--- /dev/null
++++ b/app/src/test/java/dev/armbat/GuestPlayBillingTest.kt
+@@ -0,0 +1,30 @@
++package dev.armbat
++
++import android.content.Context
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class GuestPlayBillingTest {
++    private val app = "example.game"
++    private val store = "com.android.vending"
++    private val action = "com.android.vending.billing.InAppBillingService.BIND"
++    private fun check(enabled: Boolean = true, host: String = app, guest: String = app,
++                      archive: String? = app, a: String? = action, target: String? = store,
++                      component: String? = null, flags: Int = Context.BIND_AUTO_CREATE) =
++        GuestPlayBilling.eligible(enabled, host, guest, archive, a, target, component, flags)
++
++    @Test fun allowsOnlyOptedInMatchingIdentityBilling() {
++        assertTrue(check())
++        assertTrue(check(target = null, component = store))
++        assertFalse(check(enabled = false))
++        assertFalse(check(host = "example.wrapper"))
++        assertFalse(check(guest = "example.other"))
++        assertFalse(check(archive = null))
++        assertFalse(check(a = "other.action"))
++        assertFalse(check(target = "example.other"))
++        assertFalse(check(target = null))
++        assertFalse(check(component = "example.other"))
++        assertFalse(check(flags = 0))
++    }
++}

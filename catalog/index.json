@@ -4,6 +4,7 @@
     "modules/games/com.joydo.minestrikenew/cnr-compat/module.json",
     "modules/games/com.turner.bestparkintheuniverse/best-park-compat/module.json",
     "modules/general/armbat-compat/module.json",
+    "modules/general/armbat-play-billing/module.json",
     "modules/general/cocos2dx-compat/module.json",
     "modules/general/core-compat/module.json",
     "modules/general/guest-package-id/module.json",
