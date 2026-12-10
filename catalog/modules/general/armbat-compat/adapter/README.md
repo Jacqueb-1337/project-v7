@@ -82,3 +82,19 @@ Apply patch 0008 after 0007. Java and native OBB probes report through the share
 ## Directory-based OBB detection (0.3.13)
 
 Apply patch 0009 after 0008. Java list/listFiles and native readdir/getdents64 report an empty mapped expansion directory using the reserved .pv7-directory.obb marker. Requires core 1.1.1 for importing without an exact filename.
+
+## Guest toast window attribution
+
+Apply patch 0010 after the existing runtime patches. Android's ToastPresenter
+uses the context package in the actual toast window attributes, so a guest
+package distinct from the installed wrapper can cause a SecurityException.
+The patch attributes only direct framework toast package queries to the actual
+host package and preserves normal guest identity, resources, and storage.
+It does not change external service binding or billing policy.
+
+Run the GuestToastAttributionTest unit tests and test real guest text and
+custom toasts with different host/guest package IDs on Android 16. Also check
+that ordinary guest identity, resources, dialogs, and storage remain intact.
+Rebuild and verify the runtime DEX payload and update its hashes and module
+version together before releasing. The source patch alone is not a new module
+binary.
