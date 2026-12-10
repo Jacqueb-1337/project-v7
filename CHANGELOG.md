@@ -1,3 +1,18 @@
+# [1.52.0](https://github.com/Jacqueb-1337/project-v7/compare/v1.51.0...v1.52.0) (2026-12-10)
+
+
+### Bug Fixes
+
+* **catalog:** ARMbat 0.3.14 toast window attribution [skip ci] ([a26dc91](https://github.com/Jacqueb-1337/project-v7/commit/a26dc918dad9bf518134b4f41981289de2d6510a))
+* **catalog:** recover from empty OBB directory scans [skip ci] ([3db849f](https://github.com/Jacqueb-1337/project-v7/commit/3db849fd24d75c37dd8d5c4d5ef055a4ca0d9cf1))
+* **host:** preserve external guest activity result ownership (source only) ([d34700a](https://github.com/Jacqueb-1337/project-v7/commit/d34700aad072ea00e85f37d208a461d8ab9ec9c1))
+* package ARMbat external activity result routing ([8a9326d](https://github.com/Jacqueb-1337/project-v7/commit/8a9326d4932043a1b5a34756f51cb97a77ec6922))
+
+
+### Features
+
+* **catalog:** optional genuine Google Play billing compatibility [skip ci] ([08f4e52](https://github.com/Jacqueb-1337/project-v7/commit/08f4e5211f76d85afb89989eeedfb3d53b6cab15))
+
 # [1.51.0](https://github.com/Jacqueb-1337/project-v7/compare/v1.50.4...v1.51.0) (2026-12-09)
 
 
