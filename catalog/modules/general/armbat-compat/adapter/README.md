@@ -113,3 +113,9 @@ is still required before release.
 ## Optional real Play billing (0.3.15)
 
 Apply patch 0011 after 0010. Compile release Kotlin, D8 GuestContext and GuestPlayBilling, then use MergeBilling.java with the verified 0.3.14 baseline DEX. Only the legacy bindService method and new helper are changed. BillingCheck.java covers the eligibility gate with 12 cases. The optional module marker enables the connection only for the original matching installed identity and the genuine system Play Store billing endpoint, with normal platform permissions and unmodified responses. No entitlement bypass or purchase emulation. Device verification remains pending.
+
+## Runtime OBB mapping and secondary DEX initialization (0.3.17)
+
+Apply patch 0013 after 0012. Embedded launchers initialize the existing DEX staging runtime using the host application context. Guest File allocations map runtime-composed paths for the active guest OBB directory; other packages are not redirected. The rewrite cache version is 10. This is a compatibility shim, not a security sandbox. Existing Android permissions and read-only DEX staging are retained.
+
+Release Kotlin/Java compilation, benign ZIP regression, and on-device ART fixture passed (nested File construction, OBB write, secondary DEX loading, read-only staging and byte equality). Full guest launcher/game testing remains outstanding. Runtime DEX class inventory is 7715, adding only GuestFile and GuestObbPath. Dependency DEX, native libraries, host template and billing module remain unchanged.

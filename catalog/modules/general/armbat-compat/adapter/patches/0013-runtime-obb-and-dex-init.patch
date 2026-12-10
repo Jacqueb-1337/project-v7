@@ -1,0 +1,210 @@
+diff --git a/app/src/main/java/dev/armbat/GuestDex.kt b/app/src/main/java/dev/armbat/GuestDex.kt
+index cbf5890..6ddbfed 100644
+--- a/app/src/main/java/dev/armbat/GuestDex.kt
++++ b/app/src/main/java/dev/armbat/GuestDex.kt
+@@ -76,7 +76,7 @@ import java.util.zip.ZipFile
+ object GuestDex {
+ 
+     /** Bump when the rewrite rules or the cache layout change. */
+-    private const val CACHE_VERSION = 9
++    private const val CACHE_VERSION = 10
+ 
+     private const val CACHE_MARKER = ".ok"
+     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
+@@ -205,19 +205,20 @@ object GuestDex {
+                 // Constructor arguments can contain other allocations, so keep
+                 // independent identities for nested loaders and follow move-object
+                 // aliases until the matching invoke-direct initializes each one.
+-                val pendingDexLoaderObjects = mutableMapOf<Int, Int>()
++                val pendingDexLoaderObjects = mutableMapOf<Int, Pair<Int, String>>()
+                 var nextDexLoaderObjectId = 0
+                 return object : InstructionRewriter(rewriters) {
+                     override fun rewrite(instruction: Instruction): Instruction {
+                         if (instruction is Instruction21c && instruction.opcode == Opcode.NEW_INSTANCE) {
+                             pendingDexLoaderObjects.remove(instruction.registerA)
+-                            if ((instruction.reference as? TypeReference)?.type == DEX_CLASS_LOADER_CLASS) {
++                            val allocatedType = (instruction.reference as? TypeReference)?.type
++                            if (allocatedType != null && (allocatedType == DEX_CLASS_LOADER_CLASS || allocatedType == "Ljava/io/File;")) {
+                                 val objectId = nextDexLoaderObjectId++
+-                                pendingDexLoaderObjects[instruction.registerA] = objectId
++                                pendingDexLoaderObjects[instruction.registerA] = objectId to allocatedType
+                                 return ImmutableInstruction21c(
+                                     Opcode.NEW_INSTANCE,
+                                     instruction.registerA,
+-                                    ImmutableTypeReference(GUEST_DEX_CLASS_LOADER_CLASS),
++                                    ImmutableTypeReference(if (allocatedType == DEX_CLASS_LOADER_CLASS) GUEST_DEX_CLASS_LOADER_CLASS else "Ldev/armbat/GuestFile;"),
+                                 )
+                             }
+                         }
+@@ -252,7 +253,7 @@ object GuestDex {
+                             }
+                             val objectId = receiver?.let { pendingDexLoaderObjects[it] }
+                             if (objectId != null) {
+-                                val rewrittenConstructor = rewriteDexLoaderConstructor(instruction, receiver)
++                                val rewrittenConstructor = rewriteDexLoaderConstructor(instruction, receiver, objectId.second)
+                                 if (rewrittenConstructor != null) {
+                                     pendingDexLoaderObjects.entries.removeAll { it.value == objectId }
+                                     return rewrittenConstructor
+@@ -493,14 +494,15 @@ object GuestDex {
+     private fun rewriteDexLoaderConstructor(
+         instruction: Instruction,
+         receiverRegister: Int,
++        allocatedType: String,
+     ): Instruction? {
+         val reference = (instruction as? ReferenceInstruction)?.reference as? MethodReference
+             ?: return null
+-        if (reference.definingClass != DEX_CLASS_LOADER_CLASS || reference.name != "<init>") {
++        if (reference.definingClass != allocatedType || reference.name != "<init>") {
+             return null
+         }
+         val target = ImmutableMethodReference(
+-            GUEST_DEX_CLASS_LOADER_CLASS,
++            if (allocatedType == DEX_CLASS_LOADER_CLASS) GUEST_DEX_CLASS_LOADER_CLASS else "Ldev/armbat/GuestFile;",
+             reference.name,
+             reference.parameterTypes,
+             reference.returnType,
+diff --git a/app/src/main/java/dev/armbat/GuestFile.kt b/app/src/main/java/dev/armbat/GuestFile.kt
+new file mode 100644
+index 0000000..9662369
+--- /dev/null
++++ b/app/src/main/java/dev/armbat/GuestFile.kt
+@@ -0,0 +1,12 @@
++package dev.armbat
++
++import java.io.File
++import java.net.URI
++
++/** Preserves File construction semantics while mapping the active guest's OBB paths. */
++class GuestFile : File {
++    constructor(path: String) : super(GuestStorage.mapObbPath(path))
++    constructor(parent: String?, child: String) : this(File(parent, child).path)
++    constructor(parent: File?, child: String) : this(File(parent, child).path)
++    constructor(uri: URI) : this(File(uri).path)
++}
+\ No newline at end of file
+diff --git a/app/src/main/java/dev/armbat/GuestLauncher.kt b/app/src/main/java/dev/armbat/GuestLauncher.kt
+index 52dcd9c..4b40a85 100644
+--- a/app/src/main/java/dev/armbat/GuestLauncher.kt
++++ b/app/src/main/java/dev/armbat/GuestLauncher.kt
+@@ -74,6 +74,8 @@ class GuestLauncher(private val host: Activity) {
+     }.getOrDefault(false)
+ 
+     init {
++        // Embedded backends do not run ArmbatApp.onCreate().
++        GuestDexRuntime.initialize(host.applicationContext)
+         if (embedded) GuestStorage.configureEmbedded(host)
+     }
+ 
+@@ -1053,6 +1055,7 @@ class GuestLauncher(private val host: Activity) {
+         val archivePackage = host.packageManager.getPackageArchiveInfo(apkPath, 0)
+             ?.packageName.orEmpty()
+         GuestStorage.ensure(archivePackage)
++        GuestStorage.activateObbPaths(archivePackage)
+         ArmbatLog.i(TAG, "guest package: $archivePackage")
+         ArmbatLog.i(TAG, "guest activity: $name theme=0x${archiveTheme(activity).toString(16)}")
+         // The window is rotated while the archive is being prepared, not once
+diff --git a/app/src/main/java/dev/armbat/GuestObbPath.java b/app/src/main/java/dev/armbat/GuestObbPath.java
+new file mode 100644
+index 0000000..1b989f7
+--- /dev/null
++++ b/app/src/main/java/dev/armbat/GuestObbPath.java
+@@ -0,0 +1,36 @@
++package dev.armbat;
++import java.io.File;
++import java.io.IOException;
++
++/** Resolves runtime paths for the active guest's OBB directory only. */
++public final class GuestObbPath {
++    private GuestObbPath() {}
++    private static final String[] ROOTS = {
++        "/sdcard", "/mnt/sdcard", "/storage/emulated/0",
++        "/storage/self/primary", "/storage/sdcard0", "/storage/sdcard"
++    };
++    public static File resolve(String path, String pkg, File root) throws IOException {
++        if (path == null || pkg == null || root == null ||
++                !pkg.matches("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)*")) return null;
++        for (String external : ROOTS) {
++            for (String android : new String[]{"Android", "android"}) {
++                String prefix = external + "/" + android + "/obb/" + pkg;
++                if (!path.equals(prefix) && !path.startsWith(prefix + "/")) continue;
++                File base = root.getCanonicalFile();
++                File result = base;
++                for (String part : path.substring(prefix.length()).split("/", -1)) {
++                    if (part.isEmpty() || part.equals(".")) continue;
++                    if (part.equals("..") || part.indexOf('\\') >= 0 ||
++                            part.indexOf(':') >= 0 || part.indexOf(0) >= 0)
++                        throw new IOException("Invalid guest OBB path");
++                    result = new File(result, part);
++                }
++                result = result.getCanonicalFile();
++                if (!result.equals(base) && !result.toPath().startsWith(base.toPath()))
++                    throw new IOException("Guest OBB path escapes its root");
++                return result;
++            }
++        }
++        return null;
++    }
++}
+diff --git a/app/src/main/java/dev/armbat/GuestStorage.kt b/app/src/main/java/dev/armbat/GuestStorage.kt
+index d51907c..3e62124 100644
+--- a/app/src/main/java/dev/armbat/GuestStorage.kt
++++ b/app/src/main/java/dev/armbat/GuestStorage.kt
+@@ -33,6 +33,20 @@ object GuestStorage {
+     private const val FOLDER = "armbat"
+ 
+     @Volatile private var embeddedBase: File? = null
++    @Volatile private var activeObbPackage: String? = null
++
++    fun activateObbPaths(packageName: String) {
++        activeObbPackage = packageName.takeIf { embeddedBase != null && it.isNotEmpty() }
++    }
++
++    fun mapObbPath(path: String): String {
++        val pkg = activeObbPackage ?: return path
++        return try {
++            GuestObbPath.resolve(path, pkg, obbDir(pkg))?.path ?: path
++        } catch (error: java.io.IOException) {
++            throw SecurityException("Invalid guest OBB path", error)
++        }
++    }
+     private var recoveryHost: java.lang.ref.WeakReference<android.app.Activity>? = null
+     private fun report(file: File, success: Boolean, reason: String) {
+         val base = embeddedBase ?: return
+diff --git a/app/src/test/java/dev/armbat/GuestObbPathTest.java b/app/src/test/java/dev/armbat/GuestObbPathTest.java
+new file mode 100644
+index 0000000..87bf35c
+--- /dev/null
++++ b/app/src/test/java/dev/armbat/GuestObbPathTest.java
+@@ -0,0 +1,32 @@
++package dev.armbat;
++import org.junit.Test;
++import dev.armbat.GuestObbPath;
++import java.io.*;
++import java.nio.file.*;
++import java.util.zip.*;
++public class GuestObbPathTest {
++  @Test public void extractsBenignZipAndRejectsTraversal() throws Exception {
++    File root=Files.createTempDirectory("pv7-obb-test").toFile();
++    String pkg="example.fixture", prefix="/sdcard/Android/obb/"+pkg+"/";
++    ByteArrayOutputStream bytes=new ByteArrayOutputStream();
++    try(ZipOutputStream zip=new ZipOutputStream(bytes)){
++      zip.putNextEntry(new ZipEntry("main.1.example.fixture.obb"));
++      zip.write(new byte[]{4,5,6}); zip.closeEntry();
++    }
++    try(ZipInputStream zip=new ZipInputStream(new ByteArrayInputStream(bytes.toByteArray()))){
++      ZipEntry entry=zip.getNextEntry();
++      File out=GuestObbPath.resolve(prefix+entry.getName(),pkg,root);
++      if(!out.getParentFile().equals(root.getCanonicalFile()))throw new AssertionError();
++      Files.copy(zip,out.toPath());
++      if(!java.util.Arrays.equals(Files.readAllBytes(out.toPath()),new byte[]{4,5,6}))throw new AssertionError();
++      Files.delete(out.toPath());
++    }
++    for(String x:new String[]{"../escape","a/../../escape","a\\..\\escape","C:escape"}){
++      try{GuestObbPath.resolve(prefix+x,pkg,root);throw new AssertionError(x);}
++      catch(IOException expected){}
++    }
++    if(GuestObbPath.resolve(prefix.replace(pkg,pkg+"2")+"x",pkg,root)!=null)throw new AssertionError("foreign package");
++    Files.delete(root.toPath());
++    System.out.println("PASS: benign ZIP extraction, four traversal rejections, foreign package not mapped");
++  }
++}
