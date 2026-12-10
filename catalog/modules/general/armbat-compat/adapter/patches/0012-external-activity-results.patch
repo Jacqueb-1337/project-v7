@@ -1,0 +1,55 @@
+diff --git a/app/src/main/java/dev/armbat/GuestLauncher.kt b/app/src/main/java/dev/armbat/GuestLauncher.kt
+--- a/app/src/main/java/dev/armbat/GuestLauncher.kt
++++ b/app/src/main/java/dev/armbat/GuestLauncher.kt
+@@ -1001,8 +1001,14 @@
+             if (startGuestActivity(intent, requestCode)) {
+                 return null
+             }
+-            ArmbatLog.i(TAG, "guest startActivity leaves the container: $intent")
+-            host.startActivity(intent, options)
++            // For a result, retain the actual child so the host can route
++            // the framework callback to that activity, not the current screen.
++            val caller = target ?: who as? Activity
++            if (requestCode >= 0 && caller != null && isHostedGuestActivity(caller)) {
++                host.startActivityFromChild(caller, intent, requestCode, options)
++            } else {
++                host.startActivity(intent, options)
++            }
+             return null
+         }
+     }
+@@ -1887,6 +1893,34 @@
+         }.onFailure { ArmbatLog.w(TAG, "guest activity result: $it") }
+     }
+ 
++    /** Used by the shared host to validate an external activity-result owner. */
++    fun isHostedGuestActivity(activity: Activity): Boolean {
++        val stack = session?.stack ?: return false
++        for (entry in stack) {
++            if (entry.activity === activity && !entry.finished && !entry.destroyed) return true
++        }
++        return false
++    }
++
++    /** Forward the actual platform result, unchanged, to its living owner. */
++    fun deliverExternalActivityResult(activity: Activity, requestCode: Int,
++                                      resultCode: Int, data: Intent?): Boolean {
++        if (!isHostedGuestActivity(activity)) return false
++        return try {
++            val method = Activity::class.java.getDeclaredMethod(
++                "onActivityResult", Integer.TYPE, Integer.TYPE, Intent::class.java,
++            )
++            method.isAccessible = true
++            method.invoke(activity, requestCode, resultCode, data)
++            ArmbatLog.i(TAG, "external activity result delivered: request=$requestCode result=$resultCode")
++            true
++        } catch (e: Exception) {
++            // Do not log intent contents, URI, or guest exception messages.
++            ArmbatLog.w(TAG, "external activity result callback failed: " + e.javaClass.simpleName)
++            false
++        }
++    }
++
+     /** The result an archive set before finishing, as the platform reads it. */
+     private fun resultCode(activity: Activity): Int = runCatching {
+         Activity::class.java.getDeclaredField("mResultCode").let {

@@ -172,6 +172,7 @@ public final class MainActivity extends Activity {
     private static final String PAUSE_ON_FOCUS_LOSS = "pause_on_focus_loss";
 
     void setModuleLauncher(Object launcher) {
+        if (moduleLauncher != launcher) guestActivityResults.clear();
         moduleLauncher = launcher;
     }
 
@@ -215,11 +216,100 @@ public final class MainActivity extends Activity {
         startActivityFromChild(child, intent, requestCode, null);
     }
 
+    private final GuestActivityResults<Activity> guestActivityResults = new GuestActivityResults<>();
+
+    private boolean ownsModuleActivity(Activity child) {
+        if (!moduleBackend || moduleLauncher == null || child == null) return false;
+        try {
+            return Boolean.TRUE.equals(moduleLauncher.getClass()
+                    .getMethod("isHostedGuestActivity", Activity.class)
+                    .invoke(moduleLauncher, child));
+        } catch (ReflectiveOperationException unavailable) {
+            return false; // Older catalog backends keep their previous behavior.
+        }
+    }
+
     @Override
     public void startActivityFromChild(Activity child, Intent intent, int requestCode, Bundle options) {
-        if (!startModuleGuestActivity(intent, requestCode)) {
+        if (startModuleGuestActivity(intent, requestCode)) return;
+        if (!ownsModuleActivity(child)) {
             super.startActivityFromChild(child, intent, requestCode, options);
+            return;
         }
+        if (requestCode < 0) {
+            super.startActivityForResult(intent, requestCode, options);
+            return;
+        }
+        int hostRequest = guestActivityResults.register(child, requestCode);
+        Log.i("PV7HOST", "external activity launched: request=" + requestCode + " host=" + hostRequest);
+        try {
+            super.startActivityForResult(intent, hostRequest, options);
+        } catch (RuntimeException failure) {
+            guestActivityResults.take(hostRequest);
+            throw failure;
+        }
+    }
+
+    @Override
+    public void startIntentSenderFromChild(Activity child, android.content.IntentSender sender,
+            int requestCode, Intent fillInIntent, int flagsMask, int flagsValues, int extraFlags)
+            throws android.content.IntentSender.SendIntentException {
+        startIntentSenderFromChild(child, sender, requestCode, fillInIntent,
+                flagsMask, flagsValues, extraFlags, null);
+    }
+
+    @Override
+    public void startIntentSenderFromChild(Activity child, android.content.IntentSender sender,
+            int requestCode, Intent fillInIntent, int flagsMask, int flagsValues, int extraFlags,
+            Bundle options) throws android.content.IntentSender.SendIntentException {
+        if (!ownsModuleActivity(child)) {
+            super.startIntentSenderFromChild(child, sender, requestCode, fillInIntent,
+                    flagsMask, flagsValues, extraFlags, options);
+            return;
+        }
+        if (requestCode < 0) {
+            super.startIntentSenderForResult(sender, requestCode, fillInIntent,
+                    flagsMask, flagsValues, extraFlags, options);
+            return;
+        }
+        int hostRequest = guestActivityResults.register(child, requestCode);
+        Log.i("PV7HOST", "external intent sender launched: request=" + requestCode + " host=" + hostRequest);
+        try {
+            super.startIntentSenderForResult(sender, hostRequest, fillInIntent,
+                    flagsMask, flagsValues, extraFlags, options);
+        } catch (android.content.IntentSender.SendIntentException | RuntimeException failure) {
+            guestActivityResults.take(hostRequest);
+            throw failure;
+        }
+    }
+
+    @Override
+    public void finishActivityFromChild(Activity child, int requestCode) {
+        if (!ownsModuleActivity(child)) {
+            super.finishActivityFromChild(child, requestCode);
+            return;
+        }
+        for (int hostRequest : guestActivityResults.find(child, requestCode)) {
+            super.finishActivity(hostRequest);
+        }
+    }
+
+    private boolean dispatchGuestActivityResult(int request, int result, Intent data) {
+        if (!GuestActivityResults.isReserved(request)) return false;
+        GuestActivityResults.Pending<Activity> pending = guestActivityResults.take(request);
+        if (pending == null || !ownsModuleActivity(pending.owner)) {
+            Log.i("PV7HOST", "external activity result discarded: host=" + request);
+            return true;
+        }
+        try {
+            Log.i("PV7HOST", "external activity result received: host=" + request + " result=" + result);
+            moduleLauncher.getClass().getMethod("deliverExternalActivityResult",
+                    Activity.class, int.class, int.class, Intent.class)
+                    .invoke(moduleLauncher, pending.owner, pending.request, result, data);
+        } catch (ReflectiveOperationException failure) {
+            Log.w("PV7HOST", "external activity result dispatch failed: " + failure.getClass().getSimpleName());
+        }
+        return true;
     }
 
     private boolean pauseOnFocusLoss() {
@@ -1265,6 +1355,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(dispatchGuestActivityResult(request,result,data))return;
         if(request!=REQUEST_OBB_IMPORT)return;
         choosingObb=false;
         if(result!=RESULT_OK||data==null||data.getData()==null||!storageRecoveryActive||obbImportWorker!=null)return;
@@ -1729,6 +1820,7 @@ public final class MainActivity extends Activity {
         if(performanceOverlay!=null)performanceOverlay.close();
         clearSupervisorNotification();
         restartWhenStopped = false;
+        guestActivityResults.clear();
         if (moduleBackend) {
             invokeModuleHook("pv7.backend.destroyMethod");
             moduleLauncher = null;
