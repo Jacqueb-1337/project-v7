@@ -109,3 +109,7 @@ the D8 patch dex, and an output dex. Do not use this on a different baseline
 without inspecting the method and its dependencies. Kotlin compile, eight
 compiled-helper cases and catalog validation passed. Android device testing
 is still required before release.
+
+## Optional real Play billing (0.3.15)
+
+Apply patch 0011 after 0010. Compile release Kotlin, D8 GuestContext and GuestPlayBilling, then use MergeBilling.java with the verified 0.3.14 baseline DEX. Only the legacy bindService method and new helper are changed. BillingCheck.java covers the eligibility gate with 12 cases. The optional module marker enables the connection only for the original matching installed identity and the genuine system Play Store billing endpoint, with normal platform permissions and unmodified responses. No entitlement bypass or purchase emulation. Device verification remains pending.
