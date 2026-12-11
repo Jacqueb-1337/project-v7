@@ -1,0 +1,14 @@
+{
+    "packageName":  "com.paradoxplaza.prisonarchitect",
+    "displayName":  "Prison Architect: Mobile",
+    "recommendedVersion":  "2.0.9",
+    "versions":  [
+                     "2.0.9",
+                     "2.0.8"
+                 ],
+    "pinnedByDefault":  false,
+    "engine":  "ARMbat",
+    "experimental":  false,
+    "gameplayTested":  true,
+    "notes":  "2.0.9 gameplay confirmed with matching original APK and OBB. 2.0.8 startup crash fixed; extended gameplay and premium purchase restoration not fully verified. Matching OBB required."
+}

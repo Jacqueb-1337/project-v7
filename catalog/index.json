@@ -26,7 +26,9 @@
                      "profiles/com.turner.bestparkintheuniverse/1.2.0.json",
                      "profiles/com.turner.bestparkintheuniverse/1.2.1.json",
                      "profiles/com.mojang.minecraftpe/0.9.0.json",
-                     "profiles/com.androidemu.n64/2.7.json"
+                     "profiles/com.androidemu.n64/2.7.json",
+                     "profiles/com.paradoxplaza.prisonarchitect/2.0.9.json",
+                     "profiles/com.paradoxplaza.prisonarchitect/2.0.8.json"
                  ],
     "apps":  [
                  "apps/com.dts.freefireth.json",
@@ -35,6 +37,7 @@
                  "apps/com.sakis25games.gunsandspurs.json",
                  "apps/com.turner.bestparkintheuniverse.json",
                  "apps/com.mojang.minecraftpe.json",
-                 "apps/com.androidemu.n64.json"
+                 "apps/com.androidemu.n64.json",
+                 "apps/com.paradoxplaza.prisonarchitect.json"
              ]
 }

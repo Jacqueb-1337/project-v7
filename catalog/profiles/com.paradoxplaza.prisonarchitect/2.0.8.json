@@ -1,0 +1,24 @@
+{
+    "id":  "prisonarchitect-2.0.8-armbat",
+    "packageId":  "com.paradoxplaza.prisonarchitect",
+    "versions":  [
+                     "2.0.8"
+                 ],
+    "abis":  [
+                 "armeabi-v7a"
+             ],
+    "engines":  [
+                    "armbat"
+                ],
+    "recommendedModules":  [
+                               "core-compat",
+                               "armbat-compat"
+                           ],
+    "blacklist":  [
+
+                  ],
+    "maintainer":  "Project V7",
+    "tested":  true,
+    "playable":  false,
+    "notes":  "Startup crash fix confirmed; extended gameplay and purchase restoration not verified."
+}
