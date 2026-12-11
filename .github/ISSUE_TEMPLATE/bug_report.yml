@@ -1,7 +1,7 @@
 name: Bug report
 description: Report a problem with Project V7, a patched app, or a compatibility module.
 title: 'bug: '
-labels: ['Bug report']
+labels: ['bug']
 body:
   - type: markdown
     attributes:

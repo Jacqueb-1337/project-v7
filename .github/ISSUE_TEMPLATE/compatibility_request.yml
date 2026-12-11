@@ -1,7 +1,7 @@
 name: Compatibility request
 description: Request support for an older Android app or game.
 title: 'Compatibility Revival: '
-labels: ['Feature request']
+labels: ['enhancement']
 body:
   - type: markdown
     attributes:

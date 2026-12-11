@@ -1,7 +1,7 @@
 name: Feature request
 description: Suggest an improvement to Project V7.
 title: 'feat: '
-labels: ['Feature request']
+labels: ['enhancement']
 body:
   - type: markdown
     attributes:
