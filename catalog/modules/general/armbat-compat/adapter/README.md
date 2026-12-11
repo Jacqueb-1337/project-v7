@@ -119,3 +119,5 @@ Apply patch 0011 after 0010. Compile release Kotlin, D8 GuestContext and GuestPl
 Apply patch 0013 after 0012. Embedded launchers initialize the existing DEX staging runtime using the host application context. Guest File allocations map runtime-composed paths for the active guest OBB directory; other packages are not redirected. The rewrite cache version is 10. This is a compatibility shim, not a security sandbox. Existing Android permissions and read-only DEX staging are retained.
 
 Release Kotlin/Java compilation, benign ZIP regression, and on-device ART fixture passed (nested File construction, OBB write, secondary DEX loading, read-only staging and byte equality). Full guest launcher/game testing remains outstanding. Runtime DEX class inventory is 7715, adding only GuestFile and GuestObbPath. Dependency DEX, native libraries, host template and billing module remain unchanged.
+
+0.3.18: Resolve legacy guest native-library paths, use natural display orientation, and provide N64oid's opt-in ROM chooser root. Java-hosted controller events are forwarded by core-compat 1.1.4. NativeActivity input routing is unchanged.

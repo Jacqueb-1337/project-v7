@@ -1,0 +1,13 @@
+{
+    "packageName":  "com.androidemu.n64",
+    "displayName":  "N64oid",
+    "recommendedVersion":  "2.7",
+    "versions":  [
+                     "2.7"
+                 ],
+    "pinnedByDefault":  false,
+    "engine":  "ARMbat",
+    "experimental":  true,
+    "gameplayTested":  true,
+    "notes":  "Mario 64 gameplay confirmed. Import raw ROM files via supervisor."
+}

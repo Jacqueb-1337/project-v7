@@ -1,7 +1,7 @@
 {
   "id": "armbat-compat",
   "name": "ARMbat Compatibility",
-  "version": "0.3.17",
+  "version": "0.3.18",
   "kind": "general",
   "category": "Engine compatibility",
   "description": "Experimental ARM32 guest runtime for Project V7.",

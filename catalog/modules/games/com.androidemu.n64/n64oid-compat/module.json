@@ -1,0 +1,31 @@
+{
+    "id":  "n64oid-compat",
+    "name":  "N64oid compatibility and ROM storage",
+    "version":  "0.1.0",
+    "kind":  "game",
+    "description":  "N64oid 2.7: hash-checked recompiler workaround and dedicated ROM import.",
+    "targets":  {
+                    "abis":  [
+                                 "armeabi-v7a"
+                             ],
+                    "engines":  [
+                                    "armbat"
+                                ],
+                    "packageIds":  [
+                                       "com.androidemu.n64"
+                                   ],
+                    "versions":  [
+                                     "2.7"
+                                 ]
+                },
+    "dependencies":  [
+                         "armbat-compat"
+                     ],
+    "suggestedWhenMatched":  true,
+    "operations":  [
+
+                   ],
+    "payloadFiles":  [
+                         "assets/pv7/n64oid.properties"
+                     ]
+}

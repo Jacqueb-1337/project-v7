@@ -1,0 +1,59 @@
+diff --git a/runtime/src/runtime/guest_container.cpp b/runtime/src/runtime/guest_container.cpp
+--- a/runtime/src/runtime/guest_container.cpp
++++ b/runtime/src/runtime/guest_container.cpp
+@@ -1045,6 +1045,19 @@
+                                proc_stat_path, cpu_topology_path, guest_package,
+                                guest_obb_root, guest_shared_root,
+                                host_shared_dir](const std::string& path) -> std::string {
++            // Older Android apps used /data/data/<package>/lib directly.
++            // Resolve that installed-library alias before generic data paths.
++            if (!guest_package.empty()) {
++                for (const std::string_view prefix : {"/data/data/", "/data/user/0/"}) {
++                    const std::string legacy = std::string(prefix) + guest_package + "/lib";
++                    if (path == legacy || path == legacy + "/") return app_lib_dir;
++                    if (path.compare(0, legacy.size() + 1, legacy + "/") == 0) {
++                        const std::string name = path.substr(legacy.size() + 1);
++                        if (!name.empty() && name.find('/') == std::string::npos &&
++                            name != "." && name != "..") return app_lib_dir + "/" + name;
++                    }
++                }
++            }
+             // A library name resolved through the guest's class loader lands in
+             // the container's stand-in directory, whose files are 64-bit: a
+             // guest that resolves a name itself and hands the path to its own
+diff --git a/app/src/main/java/dev/armbat/GuestLauncher.kt b/app/src/main/java/dev/armbat/GuestLauncher.kt
+--- a/app/src/main/java/dev/armbat/GuestLauncher.kt
++++ b/app/src/main/java/dev/armbat/GuestLauncher.kt
+@@ -1539,6 +1539,16 @@
+             )
+         val type = prepared.loader.loadClass(request.className)
+         val activity = type.getDeclaredConstructor().newInstance() as Activity
++        if (embedded && prepared.packageName == "com.androidemu.n64" &&
++            runCatching { host.assets.open("pv7/n64oid.properties").use { true } }.getOrDefault(false)) {
++            val chooser = generateSequence<Class<*>>(activity.javaClass) { it.superclass }
++                .firstOrNull { it.name == "com.androidemu.n64.FileChooser" }
++            if (chooser != null) {
++                val roms = File(host.filesDir, "GuestSharedStorage/files/ROMs")
++                check(roms.isDirectory || roms.mkdirs()) { "Cannot create ROM folder" }
++                chooser.getDeclaredField("a").apply { isAccessible = true }.set(activity, roms)
++            }
++        }
+         val context = session.context
+         val theme = archiveTheme(archive)
+         // PhoneWindow takes its theme from the context as well as from the
+@@ -2450,9 +2460,12 @@
+ 
+     /** Whether the phone itself is held sideways, whatever the window still says. */
+     private fun heldLandscape(): Boolean = runCatching {
+-        when (host.display?.rotation) {
+-            Surface.ROTATION_90, Surface.ROTATION_270 -> true
+-            Surface.ROTATION_0, Surface.ROTATION_180 -> false
++        val display = host.display ?: return@runCatching null
++        val mode = display.mode
++        val naturalLandscape = mode.physicalWidth > mode.physicalHeight
++        when (display.rotation) {
++            Surface.ROTATION_90, Surface.ROTATION_270 -> !naturalLandscape
++            Surface.ROTATION_0, Surface.ROTATION_180 -> naturalLandscape
+             else -> null
+         }
+     }.getOrNull()

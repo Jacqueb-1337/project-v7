@@ -607,9 +607,84 @@ public final class MainActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        setIntent(intent);
+        openRomPicker(intent);
         if (moduleBackend && intent.getBooleanExtra("pv7.configure", false)) showModuleSettings();
     }
 
+    private static final int REQUEST_ROM_IMPORT=0x7061;
+    private boolean romImportEnabled, choosingRom, importingRom;
+
+    private void openRomPicker(Intent intent) {
+        if(!romImportEnabled||intent==null||!intent.getBooleanExtra("pv7.importRom",false))return;
+        intent.removeExtra("pv7.importRom");
+        if(choosingRom||importingRom)return;
+        Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        picker.addCategory(Intent.CATEGORY_OPENABLE);
+        picker.setType("*/*");
+        picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        choosingRom=true;
+        try{startActivityForResult(picker,REQUEST_ROM_IMPORT);}
+        catch(RuntimeException e){choosingRom=false;romMessage("No file picker available.");}
+    }
+
+    private void romMessage(String text){
+        if(!isFinishing()&&!isDestroyed())android.widget.Toast.makeText(this,text,android.widget.Toast.LENGTH_LONG).show();
+    }
+
+    private void receiveRom(int result,Intent data) {
+        choosingRom=false;
+        if(!romImportEnabled||importingRom||result!=RESULT_OK||data==null||data.getData()==null)return;
+        final android.net.Uri uri=data.getData();
+        importingRom=true;
+        new Thread(()->{
+            String message;
+            try{
+                String name=null;
+                try(android.database.Cursor c=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){
+                    if(c!=null&&c.moveToFirst())name=c.getString(0);
+                }
+                try(java.io.InputStream input=getContentResolver().openInputStream(uri)){
+                    GuestRomImporter.copy(input,getFilesDir(),name);
+                }
+                message="ROM imported. Tap the SD card icon to refresh your ROM list.";
+            }catch(Exception e){
+                Log.w("PV7HOST","ROM import failed",e);
+                message=e.getMessage()==null?"Could not import ROM.":e.getMessage();
+            }
+            final String status=message;
+            runOnUiThread(()->{importingRom=false;romMessage(status);});
+        },"PV7-ROM-import").start();
+    }
+
+    private Activity javaGuestInput() {
+        if(!moduleBackend||moduleFault!=null||storageRecoveryActive||!activityResumed||moduleSettingsDialog!=null)return null;
+        android.view.ViewGroup root=findViewById(android.R.id.content);
+        if(root==null||root.getChildCount()!=1)return null;
+        View frame=root.getChildAt(0);
+        if(!"dev.armbat.GuestLauncher$GuestFrame".equals(frame.getClass().getName()))return null;
+        try {
+            java.lang.reflect.Field field=frame.getClass().getDeclaredField("guest");
+            field.setAccessible(true);
+            Activity guest=(Activity)field.get(frame);
+            return guest instanceof android.app.NativeActivity?null:guest;
+        }catch(ReflectiveOperationException e){return null;}
+    }
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent e){
+        android.view.InputDevice device=e.getDevice(); int sources=device==null?e.getSource():device.getSources();
+        if(e.getKeyCode()!=android.view.KeyEvent.KEYCODE_BACK&&(android.view.KeyEvent.isGamepadButton(e.getKeyCode())||(sources&android.view.InputDevice.SOURCE_GAMEPAD)==android.view.InputDevice.SOURCE_GAMEPAD||(sources&android.view.InputDevice.SOURCE_JOYSTICK)==android.view.InputDevice.SOURCE_JOYSTICK)){
+            Activity guest=javaGuestInput();
+            if(guest!=null&&guest.dispatchKeyEvent(e))return true;
+        }
+        return super.dispatchKeyEvent(e);
+    }
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent e){
+        if((e.getSource()&android.view.InputDevice.SOURCE_JOYSTICK)==android.view.InputDevice.SOURCE_JOYSTICK){
+            Activity guest=javaGuestInput();
+            if(guest!=null&&guest.dispatchGenericMotionEvent(e))return true;
+        }
+        return super.dispatchGenericMotionEvent(e);
+    }
     private ClassLoader moduleClassLoader;
     private TextView moduleStatus;
     private LinearLayout moduleSplash;
@@ -1055,6 +1130,13 @@ public final class MainActivity extends Activity {
                         configure, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
                 builder.addAction(android.R.drawable.ic_menu_preferences, "Configure", settings);
             }
+            if(romImportEnabled){
+                Intent importRom=new Intent(open).putExtra("pv7.importRom",true);
+                PendingIntent importTap=PendingIntent.getActivity(this,SUPERVISOR_NOTIFICATION_ID+11,importRom,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+                builder.setContentIntent(importTap); if(moduleFault==null)builder.setContentText("Tap to import a ROM");
+                builder.addAction(android.R.drawable.ic_media_play,"Resume",tap);
+                builder.addAction(android.R.drawable.ic_menu_upload,"Import ROM",importTap);
+            }
             manager.notify(SUPERVISOR_NOTIFICATION_ID, builder.build());
         } catch (RuntimeException unavailable) {
             Log.w("PV7HOST", "Supervisor notification unavailable", unavailable);
@@ -1375,6 +1457,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==REQUEST_ROM_IMPORT){receiveRom(result,data);return;}
         if(dispatchGuestActivityResult(request,result,data))return;
         if(request!=REQUEST_OBB_IMPORT)return;
         choosingObb=false;
@@ -1416,6 +1499,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle state){
         super.onSaveInstanceState(state);
+        state.putBoolean("pv7.rom.picking",choosingRom);
         if(storageRecoveryActive&&storageCard!=null){
             state.putString("pv7.recovery.obb",storageCard.expected());
             state.putString("pv7.recovery.reason",recoveryReason);
@@ -1653,6 +1737,12 @@ public final class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         HostKeyboard.attach(this);
         configureHostOptions();
+        if ("com.androidemu.n64".equals(hostProperties.getProperty("guest.package"))) {
+            try (java.io.InputStream marker = getAssets().open("pv7/n64oid.properties")) {
+                romImportEnabled = true;
+            } catch (java.io.IOException absent) { romImportEnabled = false; }
+        }
+        if(savedInstanceState!=null) choosingRom=savedInstanceState.getBoolean("pv7.rom.picking");
         moduleSettings.registerProperties(hostProperties);
         cocosBackend = "cocos2dx".equals(hostProperties.getProperty("guest.engine"));
         moduleBackend = !"".equals(hostProperties.getProperty("pv7.backend", ""))
@@ -1778,6 +1868,7 @@ public final class MainActivity extends Activity {
         super.onResume();
         Log.i("PV7HOST", "PV7LIFE onResume running=" + baselineRunning);
         activityResumed = true;
+        openRomPicker(getIntent());
         updateSupervisorNotification(false);
         if (moduleBackend) { updateModuleFocus(); supervisor.post(moduleOverlayTick); return; }
         setGuestBackgrounded(storageRecoveryActive||surfaceNeedsRebind);

@@ -1,0 +1,25 @@
+{
+    "id":  "n64oid-2.7",
+    "packageId":  "com.androidemu.n64",
+    "versions":  [
+                     "2.7"
+                 ],
+    "abis":  [
+                 "armeabi-v7a"
+             ],
+    "engines":  [
+                    "armbat"
+                ],
+    "recommendedModules":  [
+                               "core-compat",
+                               "armbat-compat",
+                               "n64oid-compat"
+                           ],
+    "blacklist":  [
+
+                  ],
+    "maintainer":  "Project V7",
+    "tested":  true,
+    "playable":  true,
+    "notes":  "Mario 64 gameplay confirmed with recompiler workaround; controller hardware unverified."
+}

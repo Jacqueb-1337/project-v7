@@ -74,6 +74,12 @@ public final class Pv7BackendDispatcher {
             paths.add(dex.getAbsolutePath());
         }
         copyAsset(host, "guest/original.apk", new File(dexDir.getParentFile(), "original.apk"), false);
+        if ("com.androidemu.n64".equals(properties.getProperty("guest.package"))) {
+            boolean enabled;
+            try(InputStream marker=host.getAssets().open("pv7/n64oid.properties")){enabled=true;}
+            catch(java.io.IOException absent){enabled=false;}
+            if(enabled)N64oidGuestPatch.apply(new File(dexDir.getParentFile(),"original.apk"));
+        }
         processLoader = new DexClassLoader(String.join(File.pathSeparator, paths), null,
                 host.getApplicationInfo().nativeLibraryDir, host.getClassLoader());
         return processLoader;
