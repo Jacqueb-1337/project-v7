@@ -1,0 +1,50 @@
+name: Compatibility request
+description: Request support for an older Android app or game.
+title: 'Compatibility Revival: '
+labels: ['Feature request']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check the PV7 catalog and [existing issues](https://github.com/Jacqueb-1337/project-v7/issues?q=is%3Aissue) first.
+  - type: input
+    id: app
+    attributes:
+      label: App or game name
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Original app version
+    validations:
+      required: true
+  - type: input
+    id: package
+    attributes:
+      label: Package ID (if known)
+      placeholder: com.example.game
+  - type: input
+    id: engine
+    attributes:
+      label: Engine or native libraries (if known)
+      placeholder: Unity, Cocos2d-x, native C/C++, etc.
+  - type: input
+    id: source
+    attributes:
+      label: Original app source (if available)
+      description: Link to an authorized source or official project page. Do not upload copyrighted APKs or ROMs.
+  - type: textarea
+    id: details
+    attributes:
+      label: Compatibility details
+      description: Describe the problem, desired functionality, and any testing already performed. Include your device and Android version.
+    validations:
+      required: true
+  - type: checkboxes
+    id: acknowledgements
+    attributes:
+      label: Acknowledgements
+      options:
+        - label: I have checked the catalog and existing issues for duplicates.
+          required: true
