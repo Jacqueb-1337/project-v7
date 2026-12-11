@@ -284,6 +284,26 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    public void finishFromChild(Activity child) {
+        // Like standalone ARMbat, close a hosted child, not its container.
+        if (moduleBackend && moduleLauncher != null && child != null) {
+            try {
+                if (Boolean.TRUE.equals(moduleLauncher.getClass()
+                        .getMethod("finishGuestActivity", Activity.class)
+                        .invoke(moduleLauncher, child))) {
+                    return;
+                }
+            } catch (NoSuchMethodException unavailable) {
+                // Older backends retain the platform behavior.
+            } catch (ReflectiveOperationException failure) {
+                Log.w("PV7HOST", "Backend could not finish guest activity", failure);
+                if (ownsModuleActivity(child)) return;
+            }
+        }
+        super.finishFromChild(child);
+    }
+
+    @Override
     public void finishActivityFromChild(Activity child, int requestCode) {
         if (!ownsModuleActivity(child)) {
             super.finishActivityFromChild(child, requestCode);
