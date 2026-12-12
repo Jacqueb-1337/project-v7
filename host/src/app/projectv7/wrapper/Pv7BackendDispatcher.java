@@ -80,6 +80,15 @@ public final class Pv7BackendDispatcher {
             catch(java.io.IOException absent){enabled=false;}
             if(enabled)N64oidGuestPatch.apply(new File(dexDir.getParentFile(),"original.apk"));
         }
+        if ("com.paradoxplaza.prisonarchitect".equals(properties.getProperty("guest.package"))) {
+            boolean enabled;
+            try(InputStream marker=host.getAssets().open("pv7/prisonarchitect-full.enabled")){enabled=true;}
+            catch(java.io.IOException absent){enabled=false;}
+            if(enabled){
+                try{PrisonArchitectGuestPatch.apply(new File(dexDir.getParentFile(),"original.apk"));}
+                catch(Exception failure){android.util.Log.e("PV7HOST","Prison Architect unlock patch failed",failure);}
+            }
+        }
         processLoader = new DexClassLoader(String.join(File.pathSeparator, paths), null,
                 host.getApplicationInfo().nativeLibraryDir, host.getClassLoader());
         return processLoader;

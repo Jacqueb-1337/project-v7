@@ -10,5 +10,5 @@
     "engine":  "ARMbat",
     "experimental":  false,
     "gameplayTested":  true,
-    "notes":  "2.0.9 gameplay confirmed with matching original APK and OBB. 2.0.8 startup crash fixed; extended gameplay and premium purchase restoration not fully verified. Matching OBB required."
+    "notes":  "2.0.9 gameplay confirmed with matching original APK and OBB. 2.0.8 startup crash fixed; full-version unlock module added. Extended gameplay and premium purchase restoration not fully verified. Matching OBB required."
 }

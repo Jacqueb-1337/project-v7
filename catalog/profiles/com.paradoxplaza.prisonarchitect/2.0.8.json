@@ -12,7 +12,8 @@
                 ],
     "recommendedModules":  [
                                "core-compat",
-                               "armbat-compat"
+                               "armbat-compat",
+                               "prisonarchitect-full-unlock"
                            ],
     "blacklist":  [
 
@@ -20,5 +21,5 @@
     "maintainer":  "Project V7",
     "tested":  true,
     "playable":  false,
-    "notes":  "Startup crash fix confirmed; extended gameplay and purchase restoration not verified."
+    "notes":  "Startup crash fix confirmed; full-version unlock module added. Extended gameplay and purchase restoration not verified."
 }
