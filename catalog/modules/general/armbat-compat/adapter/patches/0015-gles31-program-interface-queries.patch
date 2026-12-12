@@ -1,0 +1,82 @@
+diff --git a/runtime/src/hle/guest_gles.cpp b/runtime/src/hle/guest_gles.cpp
+index d91ed4d..a2aaefc 100644
+--- a/runtime/src/hle/guest_gles.cpp
++++ b/runtime/src/hle/guest_gles.cpp
+@@ -2376,6 +2376,77 @@ void RegisterGlesFunctions(HleRegistry& registry) {
+                                 program, shaders[i], text);
+         }
+     });
++    // GLES 3.1 program interface queries. Unity 5.x reflects ES3 programs
++    // through these and sizes its allocations from the answers. The driver
++    // leaves out-parameters untouched on an error (or when the entry point is
++    // missing), so every output is zeroed first: an engine that trusts a stale
++    // count then sees "nothing" instead of a stack word it allocates gigabytes for.
++    registry.Add("glGetProgramInterfaceiv", [](HleCall& call) {
++        static const auto function =
++            Gl<void (*)(unsigned int, unsigned int, unsigned int, int*)>("glGetProgramInterfaceiv");
++        int* out = reinterpret_cast<int*>(call.Mapped(call.Arg(3), sizeof(int)));
++        if (out == nullptr) {
++            RejectBuffer("glGetProgramInterfaceiv", call.Arg(3), sizeof(int));
++            return;
++        }
++        *out = 0;
++        if (function == nullptr || MissingObject(call, call.Arg(0), "glGetProgramInterfaceiv")) {
++            return;
++        }
++        function(call.Arg(0), call.Arg(1), call.Arg(2), out);
++    });
++    registry.Add("glGetProgramResourceiv", [](HleCall& call) {
++        static const auto function =
++            Gl<void (*)(unsigned int, unsigned int, unsigned int, int, const unsigned int*, int, int*,
++                        int*)>("glGetProgramResourceiv");
++        const int prop_count = static_cast<int>(call.Arg(3));
++        const int buf_size = static_cast<int>(call.Arg(5));
++        if (prop_count < 0 || buf_size < 0) {
++            return;
++        }
++        const std::size_t props_bytes = static_cast<std::size_t>(prop_count) * sizeof(unsigned int);
++        const std::size_t params_bytes = static_cast<std::size_t>(buf_size) * sizeof(int);
++        const Buffer props = GuestBuffer(call, call.Arg(4), props_bytes);
++        const Buffer params = GuestBuffer(call, call.Arg(7), params_bytes);
++        int* length = call.Arg(6) != 0 ? reinterpret_cast<int*>(call.Mapped(call.Arg(6), sizeof(int)))
++                                       : nullptr;
++        if (!CheckBuffer("glGetProgramResourceiv", call.Arg(4), props, props_bytes) ||
++            !CheckBuffer("glGetProgramResourceiv", call.Arg(7), params, params_bytes) ||
++            (call.Arg(6) != 0 && length == nullptr)) {
++            return;
++        }
++        if (length != nullptr) *length = 0;
++        if (params.bytes != nullptr) std::memset(params.bytes, 0, params_bytes);
++        if (function == nullptr || (prop_count > 0 && props.bytes == nullptr) ||
++            MissingObject(call, call.Arg(0), "glGetProgramResourceiv")) {
++            return;
++        }
++        function(call.Arg(0), call.Arg(1), call.Arg(2), prop_count,
++                 static_cast<const unsigned int*>(props.bytes), buf_size, length,
++                 static_cast<int*>(params.bytes));
++    });
++    registry.Add("glGetProgramResourceName", [](HleCall& call) {
++        static const auto function =
++            Gl<void (*)(unsigned int, unsigned int, unsigned int, int, int*, char*)>(
++                "glGetProgramResourceName");
++        const int size = static_cast<int>(call.Arg(3));
++        if (size < 0) {
++            return;
++        }
++        int* length = call.Arg(4) != 0 ? reinterpret_cast<int*>(call.Mapped(call.Arg(4), sizeof(int)))
++                                       : nullptr;
++        const Buffer name = GuestBuffer(call, call.Arg(5), static_cast<std::size_t>(size));
++        if ((call.Arg(4) != 0 && length == nullptr) ||
++            !CheckBuffer("glGetProgramResourceName", call.Arg(5), name, static_cast<std::size_t>(size))) {
++            return;
++        }
++        if (length != nullptr) *length = 0;
++        if (name.bytes != nullptr && size > 0) static_cast<char*>(name.bytes)[0] = '\0';
++        if (function == nullptr || MissingObject(call, call.Arg(0), "glGetProgramResourceName")) {
++            return;
++        }
++        function(call.Arg(0), call.Arg(1), call.Arg(2), size, length, static_cast<char*>(name.bytes));
++    });
+     registry.Add("glGetShaderInfoLog", [](HleCall& call) {
+         static const auto function =
+             Gl<void (*)(unsigned int, int, int*, char*)>("glGetShaderInfoLog");

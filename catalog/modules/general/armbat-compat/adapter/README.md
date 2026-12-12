@@ -121,3 +121,31 @@ Apply patch 0013 after 0012. Embedded launchers initialize the existing DEX stag
 Release Kotlin/Java compilation, benign ZIP regression, and on-device ART fixture passed (nested File construction, OBB write, secondary DEX loading, read-only staging and byte equality). Full guest launcher/game testing remains outstanding. Runtime DEX class inventory is 7715, adding only GuestFile and GuestObbPath. Dependency DEX, native libraries, host template and billing module remain unchanged.
 
 0.3.18: Resolve legacy guest native-library paths, use natural display orientation, and provide N64oid's opt-in ROM chooser root. Java-hosted controller events are forwarded by core-compat 1.1.4. NativeActivity input routing is unchanged.
+
+## Unity 5.1 graphics compatibility (0.3.19)
+
+Apply patches 0015, 0016 and 0017 in order after 0014. Found with SPACECOM
+(Unity 5.1.2f1), which aborted at startup on 0.3.18 and now reaches gameplay.
+
+- **0015** adds `glGetProgramInterfaceiv`, `glGetProgramResourceiv` and
+  `glGetProgramResourceName`. The unimplemented fallback left Unity's
+  out-parameter untouched, so it sized an allocation from a stack word
+  (~2.9 GB) and aborted.
+- **0016** refuses `eglCreateContext` requests above ES 3.0 with
+  `EGL_BAD_MATCH`, reported through the next `eglGetError` on that thread.
+  The container answers 3.0 to every version query; granting the 3.1 context
+  Unity asks for first made Unity record a 3.1 device, then reject its own GPU
+  ("OpenGL ES 3.1 is required ... only supports OpenGL 3.0") and `exit(1)`.
+  An engine that only accepts 3.1+ now fails at context creation instead of
+  running against a mismatched surface.
+- **0017** adds the ES 3.0 uniform block queries `glGetUniformBlockIndex`,
+  `glGetActiveUniformBlockiv`, `glGetActiveUniformBlockName` and
+  `glGetActiveUniformsiv`, which Unity uses for in-game shaders.
+
+Every new query zeroes its outputs before asking the driver, so a driver error,
+missing entry point or handle 0 yields "nothing" rather than stale memory.
+
+Built with NDK r28c (28.2.13676358, the same clang build as 0.3.18) from
+revision `cd8aa37b` with 0003-0017. Only `libarmbat_jni.so` changes; the DEX
+payloads and `libguestsdk.so` are unchanged. Verified on a Pixel 8 (Android
+17): menu, touch input and a skirmish match. Other ARMbat games not retested.

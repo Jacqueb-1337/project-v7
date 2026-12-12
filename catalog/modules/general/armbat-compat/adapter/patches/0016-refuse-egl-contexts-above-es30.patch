@@ -1,0 +1,57 @@
+diff --git a/runtime/src/hle/guest_android.cpp b/runtime/src/hle/guest_android.cpp
+index 371b683..a154827 100644
+--- a/runtime/src/hle/guest_android.cpp
++++ b/runtime/src/hle/guest_android.cpp
+@@ -58,6 +58,11 @@ GuestHeap* g_heap = nullptr;
+ // back empty and the engine took the process down with an uncaught exception.
+ GuestMemory* g_memory = nullptr;
+ 
++// An EGL error the container raised itself, for the next eglGetError on this
++// thread. EGL errors are per thread, and a refusal decided here never reaches
++// the driver, so the driver's own error state would report success.
++thread_local int g_pending_egl_error = 0;
++
+ void Log(const std::string& line) {
+     // Per-call platform logging is a trace, not a feature. An engine asks for
+     // EGL config attributes thousands of times while it picks a configuration
+@@ -1868,8 +1873,23 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
+         // The current HLE implements ES3 entry points. Preserve the guest's
+         // requested context version instead of forcing it down to ES2.
+         int requested_version = 1;
++        int requested_minor = 0;
+         for (std::size_t i = 0; i + 1 < attribs.size() && attribs[i] != 0x3038; i += 2) {
+             if (attribs[i] == 0x3098) requested_version = attribs[i + 1];
++            if (attribs[i] == 0x30fb) requested_minor = attribs[i + 1];  // EGL_CONTEXT_MINOR_VERSION_KHR
++        }
++        // The container serves OpenGL ES 3.0 and says so through GL_VERSION and
++        // GL_MAJOR/MINOR_VERSION. Granting a 3.1+ context here would let an
++        // engine record a 3.1 device while every version query answers 3.0:
++        // Unity 5.1 asks for 3.1 first, gets it, then rejects its own GPU
++        // ("OpenGL ES 3.1 is required ... only supports OpenGL 3.0") and exits.
++        // Refuse the way an ES 3.0 driver does, so the engine falls back to 3.0.
++        if (requested_version > 3 || (requested_version == 3 && requested_minor > 0)) {
++            ARMBAT_LOG_INFO("Armbat", "gfx: refused ES%d.%d context (container serves ES3.0)",
++                            requested_version, requested_minor);
++            g_pending_egl_error = 0x3009;  // EGL_BAD_MATCH
++            call.Return(0);                 // EGL_NO_CONTEXT
++            return;
+         }
+         std::string attrib_text;
+         for (const std::int32_t value : attribs) {
+@@ -2001,7 +2021,15 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
+     registry.Add("eglGetError", [](HleCall& call) {
+         using Function = int (*)(void);
+         const auto function = reinterpret_cast<Function>(EglSymbol("eglGetError"));
+-        call.Return(static_cast<std::uint32_t>(function != nullptr ? function() : 0));
++        // Reading the error clears it, the driver's and the container's alike.
++        const int driver = function != nullptr ? function() : 0;
++        if (g_pending_egl_error != 0) {
++            const int pending = g_pending_egl_error;
++            g_pending_egl_error = 0;
++            call.Return(static_cast<std::uint32_t>(pending));
++            return;
++        }
++        call.Return(static_cast<std::uint32_t>(driver));
+     });
+     registry.Add("eglQuerySurface", [](HleCall& call) {
+         using Function = int (*)(void*, void*, int, int*);
