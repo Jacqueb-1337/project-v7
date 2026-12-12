@@ -1,0 +1,24 @@
+{
+    "id":  "spacecom-1.0.21-armbat",
+    "packageId":  "com.elevenbitstudios.spacecom",
+    "versions":  [
+                     "1.0.21"
+                 ],
+    "abis":  [
+                 "armeabi-v7a"
+             ],
+    "engines":  [
+                    "armbat"
+                ],
+    "recommendedModules":  [
+                               "core-compat",
+                               "armbat-compat"
+                           ],
+    "blacklist":  [
+
+                  ],
+    "maintainer":  "Project V7",
+    "tested":  true,
+    "playable":  true,
+    "notes":  "Unity 5.1.2f1 ARMv7 on ARMbat 0.3.19 (patches 0015-0017: GLES 3.1 program queries, ES 3.0 context version, ES 3.0 uniform block queries). Menu, touch input and a skirmish match verified on a Pixel 8 with the matching OBB; earlier ARMbat runtimes abort at startup. On screens wider than about 2:1 the starfield backdrop ends before the scroll limit and stale frames show at the map edge (game behavior); set ARMbat display to 1920 x 1080 to avoid it."
+}

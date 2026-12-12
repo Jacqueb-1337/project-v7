@@ -1,4 +1,4 @@
-416cab825163a5a9abc870b086081c5d4f86bf2e6557167ac5dbc5953b639dad  payload/lib/arm64-v8a/libarmbat_jni.so
+87e77654488279534787636e10f696811a8616740dcba48b501f7081de716018  payload/lib/arm64-v8a/libarmbat_jni.so
 c2d968068d86b65b65acc2882321bc2323a7cbbe5a19ff7d30f47d51ab3a5f6a  payload/lib/arm64-v8a/libguestsdk.so
 efa08b138c1a610b907fbbd6c65bc03356dfe37204517bd761708c8064cc41e4  payload/assets/classes2.dex
 82985379ecbb8119120531bccfe803b1a5a4baacd0ecd53288206dd21472d374  payload/assets/guestplatform.dex

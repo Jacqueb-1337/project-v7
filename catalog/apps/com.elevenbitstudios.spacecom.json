@@ -1,0 +1,13 @@
+{
+    "packageName":  "com.elevenbitstudios.spacecom",
+    "displayName":  "SPACECOM",
+    "recommendedVersion":  "1.0.21",
+    "versions":  [
+                     "1.0.21"
+                 ],
+    "pinnedByDefault":  false,
+    "engine":  "ARMbat",
+    "experimental":  true,
+    "gameplayTested":  true,
+    "notes":  "Unity 5.1.2f1 (Mono) on ARMbat 0.3.19. Menu, touch input and a skirmish match verified on a Pixel 8 (Android 17). Missions, multiplayer, Play Games sign-in and extended play not verified. Matching OBB (main.21) required. On screens wider than about 2:1 the starfield backdrop ends before the scroll limit and stale frames show at the map edge (game behavior); set ARMbat display to 1920 x 1080 to avoid it."
+}
