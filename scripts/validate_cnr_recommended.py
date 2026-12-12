@@ -36,7 +36,7 @@ def main() -> None:
         "core-compat", "unity-4.6-compat", "cnr-compat"]
     assert all(x in modules for x in profile["recommendedModules"])
     assert all(x in modules for x in cnr["dependencies"])
-    assert cnr["version"] == "1.0.13"
+    assert cnr["version"] == "1.0.14"
     assert "lib/arm64-v8a/libpv7host.so.pv7z" in cnr["payloadFiles"]
     for f in cnr["payloadFiles"]:
         assert (PAYLOAD / f).is_file(), f"Missing payload: {f}"
@@ -51,11 +51,15 @@ def main() -> None:
     assert "property.pv7.cnrAsyncWww=true" in config
     assert "property.pv7.cnrCodeCacheMiB=64" in config
     assert [line for line in config.splitlines() if line.startswith("property.pv7.flag.disableBlockLinking=")] == ["property.pv7.flag.disableBlockLinking=false"]
+    assert [line for line in config.splitlines() if line.startswith("property.pv7.flag.frameSleepDeadline=")] == ["property.pv7.flag.frameSleepDeadline=true"]
+    assert [line for line in config.splitlines() if line.startswith("module.version=")] == ["module.version=" + cnr["version"]]
     assert "property.pv7.cnrExactCacheFlush=true" not in config
     assert b"PV7GAME render-worker-wait" in native
     assert b"PV7GAME render-worker-timeout" in native
     bootstrap_props = (
         PAYLOAD / "assets/pv7/host.properties").read_text(encoding="utf-8")
+    for version in ("4.2.66", "1.6.15", "3.1.120", "0.1.1"):
+        assert version in bootstrap_props, "Stale managed-mod version metadata: " + version
     for mod in EXPECTED_MODS:
         path = PAYLOAD / ("assets/bootstrap/" + mod + ".dll")
         sha = PAYLOAD / ("assets/bootstrap/" + mod + ".dll.sha256")
