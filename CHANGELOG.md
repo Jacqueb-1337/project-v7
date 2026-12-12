@@ -1,3 +1,18 @@
+# [1.53.0](https://github.com/Jacqueb-1337/project-v7/compare/v1.52.0...v1.53.0) (2026-12-12)
+
+
+### Bug Fixes
+
+* **catalog:** initialize embedded DEX and map runtime OBB paths [skip ci] ([2b78771](https://github.com/Jacqueb-1337/project-v7/commit/2b78771563cd03350108f8c1547d038880d283ca))
+* **catalog:** route hosted child activity finish to backend [skip ci] ([1f3c67f](https://github.com/Jacqueb-1337/project-v7/commit/1f3c67f41317c37f519b96f7fcf05d516c324d61))
+
+
+### Features
+
+* **catalog:** support N64oid 2.7 with ROM import and controller routing [skip ci] ([3de679a](https://github.com/Jacqueb-1337/project-v7/commit/3de679a6329aa7262a9ae91473abe783b9449a2e))
+* **catalog:** support Prison Architect Mobile [skip ci] ([8c6cab7](https://github.com/Jacqueb-1337/project-v7/commit/8c6cab7cfea52e38a55e53bef3a003c0e95d398c))
+* **catalog:** unlock Prison Architect full version ([#47](https://github.com/Jacqueb-1337/project-v7/issues/47)) ([517b3cc](https://github.com/Jacqueb-1337/project-v7/commit/517b3cc438581ce3bfc0a6cacb6926c7ffb76d47))
+
 # [1.52.0](https://github.com/Jacqueb-1337/project-v7/compare/v1.51.0...v1.52.0) (2026-12-10)
 
 
