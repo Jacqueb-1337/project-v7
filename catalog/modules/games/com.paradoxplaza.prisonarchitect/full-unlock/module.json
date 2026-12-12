@@ -1,0 +1,31 @@
+{
+  "id": "prisonarchitect-full-unlock",
+  "name": "Prison Architect Full Version Unlock",
+  "version": "0.1.0",
+  "kind": "game",
+  "category": "Gameplay",
+  "description": "Unlocks the full game bundle, chapters 2-5 and sandbox mode by making the guest's PrisonArchitectIAP::IsBundleOwned() ownership check return true. The host locates the exports through the ELF symbol table, so the patch is not tied to one library offset. No purchase emulation and no APK is redistributed.",
+  "targets": {
+    "packageIds": [
+      "com.paradoxplaza.prisonarchitect"
+    ],
+    "versions": [
+      "2.0.8",
+      "2.0.9"
+    ],
+    "abis": [
+      "armeabi-v7a"
+    ],
+    "engines": [
+      "armbat"
+    ]
+  },
+  "dependencies": [
+    "armbat-compat"
+  ],
+  "suggestedWhenMatched": true,
+  "operations": [],
+  "payloadFiles": [
+    "assets/pv7/prisonarchitect-full.enabled"
+  ]
+}

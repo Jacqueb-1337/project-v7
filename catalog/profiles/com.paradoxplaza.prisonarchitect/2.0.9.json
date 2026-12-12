@@ -12,7 +12,8 @@
                 ],
     "recommendedModules":  [
                                "core-compat",
-                               "armbat-compat"
+                               "armbat-compat",
+                               "prisonarchitect-full-unlock"
                            ],
     "blacklist":  [
 
@@ -20,5 +21,5 @@
     "maintainer":  "Project V7",
     "tested":  true,
     "playable":  true,
-    "notes":  "Actual gameplay confirmed with matching APK and OBB."
+    "notes":  "Actual gameplay confirmed with matching APK and OBB; full-version unlock module added."
 }
