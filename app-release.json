@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-14T21:17:58",
-  "description": "## [1.53.1](https://github.com/Jacqueb-1337/project-v7/compare/v1.53.0...v1.53.1) (2026-12-14)\n\n\n### Bug Fixes\n\n* **pv7:** preserve guest permissions and support Extreme Driving on ARMbat ([d125fd7](https://github.com/Jacqueb-1337/project-v7/commit/d125fd747d68003933fa83bf68c3d194dbbf3dc5))",
-  "download_url": "https://github.com/Jacqueb-1337/project-v7/releases/download/v1.53.1/project-v7-patcher-1.53.1.apk",
-  "signature_download_url": "https://github.com/Jacqueb-1337/project-v7/releases/download/v1.53.1/project-v7-patcher-1.53.1.apk.asc",
-  "version": "1.53.1"
+  "created_at": "2026-12-14T23:02:25",
+  "description": "## [1.53.2](https://github.com/Jacqueb-1337/project-v7/compare/v1.53.1...v1.53.2) (2026-12-14)\n\n\n### Bug Fixes\n\n* **pv7:** recover guest touch after dialogs and reduce startup analysis ([b32775a](https://github.com/Jacqueb-1337/project-v7/commit/b32775a1a705c4811cbedefe8aa01dc9334834aa))",
+  "download_url": "https://github.com/Jacqueb-1337/project-v7/releases/download/v1.53.2/project-v7-patcher-1.53.2.apk",
+  "signature_download_url": "https://github.com/Jacqueb-1337/project-v7/releases/download/v1.53.2/project-v7-patcher-1.53.2.apk.asc",
+  "version": "1.53.2"
 }
