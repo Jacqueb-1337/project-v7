@@ -1,3 +1,10 @@
+## [1.53.2](https://github.com/Jacqueb-1337/project-v7/compare/v1.53.1...v1.53.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **pv7:** recover guest touch after dialogs and reduce startup analysis ([b32775a](https://github.com/Jacqueb-1337/project-v7/commit/b32775a1a705c4811cbedefe8aa01dc9334834aa))
+
 ## [1.53.1](https://github.com/Jacqueb-1337/project-v7/compare/v1.53.0...v1.53.1) (2026-12-14)
 
 
