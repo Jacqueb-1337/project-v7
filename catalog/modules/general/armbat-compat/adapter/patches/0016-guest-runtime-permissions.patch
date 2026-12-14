@@ -1,0 +1,271 @@
+diff --git a/app/src/main/java/dev/armbat/GuestDex.kt b/app/src/main/java/dev/armbat/GuestDex.kt
+index 6ddbfed..f5aecbd 100644
+--- a/app/src/main/java/dev/armbat/GuestDex.kt
++++ b/app/src/main/java/dev/armbat/GuestDex.kt
+@@ -76,7 +76,7 @@ import java.util.zip.ZipFile
+ object GuestDex {
+ 
+     /** Bump when the rewrite rules or the cache layout change. */
+-    private const val CACHE_VERSION = 10
++    private const val CACHE_VERSION = 12
+ 
+     private const val CACHE_MARKER = ".ok"
+     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
+@@ -179,6 +179,11 @@ object GuestDex {
+         obb: File,
+         cpuInfo: String,
+         onStage: ((LaunchStage) -> Unit)? = null,
++    ) = rewriteWithParents(file, packageName, data, obb, cpuInfo, onStage, emptyMap())
++
++    private fun rewriteWithParents(
++        file: File, packageName: String, data: File, obb: File, cpuInfo: String,
++        onStage: ((LaunchStage) -> Unit)?, archiveParents: Map<String, String?>
+     ) {
+         if (packageName.isEmpty()) {
+             return
+@@ -187,7 +192,7 @@ object GuestDex {
+         onStage?.invoke(LaunchStage.DEX_READ)
+         if (!GuestDexScan.containsAny(
+                 file,
+-                rules.map { it.first } + listOf(PENDING_INTENT_CLASS, ENVIRONMENT_CLASS, DEX_CLASS_LOADER_CLASS, "Ljava/io/File;"),
++                rules.map { it.first } + listOf(PENDING_INTENT_CLASS, ENVIRONMENT_CLASS, DEX_CLASS_LOADER_CLASS, "Ljava/io/File;", "requestPermissions", "Ljava/lang/reflect/Method;"),
+             )
+         ) {
+             ArmbatLog.i("Armbat", "dex paths: ${file.name} unchanged")
+@@ -199,7 +204,48 @@ object GuestDex {
+             ArmbatLog.w("Armbat", "dex ${file.name} not readable: $error")
+             return
+         }
++        val parents = archiveParents + dex.classes.associate { it.type to it.superclass }
++        val activityTypes = mutableMapOf<String, Boolean>()
++        fun isActivity(type: String): Boolean {
++            activityTypes[type]?.let { return it }
++            var current: String? = type
++            val visited = mutableSetOf<String>()
++            while (current != null && visited.add(current)) {
++                val candidate = current
++                if (candidate == "Landroid/app/Activity;") {
++                    activityTypes[type] = true
++                    return true
++                }
++                if (candidate.startsWith("Landroid/")) {
++                    val result = runCatching {
++                        android.app.Activity::class.java.isAssignableFrom(
++                            Class.forName(candidate.removePrefix("L").removeSuffix(";").replace('/', '.'), false, null))
++                    }.getOrDefault(false)
++                    activityTypes[type] = result
++                    return result
++                }
++                current = parents[candidate]
++            }
++            activityTypes[type] = false
++            return false
++        }
+         val rewriter = DexRewriter(object : RewriterModule() {
++            override fun getMethodImplementationRewriter(rewriters: Rewriters): Rewriter<com.android.tools.smali.dexlib2.iface.MethodImplementation> =
++                Rewriter { impl ->
++                    val instructions = impl.instructions.toList()
++                    val proven = reflectivePermissionCalls(impl, instructions)
++                    if (proven.isEmpty()) {
++                        com.android.tools.smali.dexlib2.rewriter.MethodImplementationRewriter(rewriters).rewrite(impl)
++                    } else {
++                        val rewritten = instructions.mapIndexed { index, instruction ->
++                            if (index in proven) redirect(instruction, ::isActivity, true) ?: instruction
++                            else rewriters.instructionRewriter.rewrite(instruction)
++                        }
++                        com.android.tools.smali.dexlib2.immutable.ImmutableMethodImplementation(
++                            impl.registerCount, rewritten, impl.tryBlocks, impl.debugItems)
++                    }
++                }
++
+             override fun getInstructionRewriter(rewriters: Rewriters): Rewriter<Instruction> {
+                 // Track uninitialized DexClassLoader allocations by register.
+                 // Constructor arguments can contain other allocations, so keep
+@@ -273,7 +319,7 @@ object GuestDex {
+                                 pendingDexLoaderObjects.clear()
+                             }
+                         }
+-                        redirect(instruction)?.let { return it }
++                        redirect(instruction, ::isActivity)?.let { return it }
+                         val path = pathOf(instruction) ?: return super.rewrite(instruction)
+                         val replacement = rewritePath(path, rules)
+                         if (replacement == path) {
+@@ -410,6 +456,21 @@ object GuestDex {
+         target
+     }
+ 
++    // Index all original DEX files before rewriting any of them.
++    fun rewriteArchiveFiles(
++        files: List<File>, packageName: String, data: File, obb: File, cpuInfo: String,
++        onStage: ((LaunchStage) -> Unit)? = null
++    ) {
++        val parents = mutableMapOf<String, String?>()
++        for (file in files) {
++            val dex = DexFileFactory.loadDexFile(file, Opcodes.getDefault())
++            for (entry in dex.classes) {
++                if (!parents.containsKey(entry.type)) parents[entry.type] = entry.superclass
++            }
++        }
++        for (file in files) rewriteWithParents(file, packageName, data, obb, cpuInfo, onStage, parents)
++    }
++
+     private fun isComplete(directory: File, names: List<String>): Boolean =
+         directory.isDirectory &&
+             File(directory, CACHE_MARKER).isFile &&
+@@ -441,7 +502,10 @@ object GuestDex {
+                     zip.getInputStream(source).use { input ->
+                         target.outputStream().use { output -> input.copyTo(output) }
+                     }
+-                    rewrite(target, packageName, data, obb, cpuInfo, onStage)
++                }
++                val files = entries.map { File(temporary, it.name) }
++                rewriteArchiveFiles(files, packageName, data, obb, cpuInfo, onStage)
++                for (target in files) {
+                     target.setReadOnly()
+                 }
+             }
+@@ -567,7 +631,37 @@ object GuestDex {
+      * The replacement keeps the same name and prototype, so the call site
+      * needs no other change.
+      */
+-    private fun redirect(instruction: Instruction): Instruction? {
++private fun reflectivePermissionCalls(
++    impl: com.android.tools.smali.dexlib2.iface.MethodImplementation,
++    instructions: List<Instruction>
++): Set<Int> {
++    if (impl.tryBlocks.isNotEmpty() || instructions.any { it is com.android.tools.smali.dexlib2.iface.instruction.OffsetInstruction }) return emptySet()
++    val known = mutableMapOf<Int, String>()
++    val result = mutableSetOf<Int>()
++    var pending = false
++    for ((index, i) in instructions.withIndex()) {
++        val ref = (i as? ReferenceInstruction)?.reference as? MethodReference
++        val regs = registersOf(i)
++        val call = i.opcode in setOf(Opcode.INVOKE_VIRTUAL, Opcode.INVOKE_VIRTUAL_RANGE)
++        if (call && ref?.definingClass == "Ljava/lang/reflect/Method;" && ref.name == "invoke" && known[regs.firstOrNull()] == "method") result.add(index)
++        val lookup = call && ref?.definingClass == "Ljava/lang/Class;" && ref.name in setOf("getMethod", "getDeclaredMethod") &&
++            regs.size == 3 && known[regs[0]] == "activity" && known[regs[1]] == "name"
++        val dest = (i as? OneRegisterInstruction)?.registerA
++        val move = if (i.opcode.name.startsWith("MOVE_OBJECT") && regs.size >= 2) known[regs[1]] else null
++        if (i.opcode.setsRegister() && dest != null) {
++            known.remove(dest)
++            if (i.opcode.setsWideRegister()) known.remove(dest + 1)
++            if (move != null) known[dest] = move
++            if (i.opcode == Opcode.MOVE_RESULT_OBJECT && pending) known[dest] = "method"
++            if (pathOf(i) == "requestPermissions") known[dest] = "name"
++            if (i.opcode == Opcode.CONST_CLASS && ((i as? ReferenceInstruction)?.reference as? TypeReference)?.type == "Landroid/app/Activity;") known[dest] = "activity"
++        }
++        pending = lookup
++    }
++    return result
++}
++
++    private fun redirect(instruction: Instruction, isActivity: (String) -> Boolean, allowReflection: Boolean = false): Instruction? {
+         val reference = (instruction as? ReferenceInstruction)?.reference
+             as? MethodReference ?: return null
+         val fileProbe = reference.definingClass == "Ljava/io/File;" &&
+@@ -575,7 +669,18 @@ object GuestDex {
+              (reference.name in setOf("list", "listFiles") && reference.parameterTypes.map { it.toString() } == listOf("Ljava/io/FilenameFilter;")) ||
+              (reference.name == "listFiles" && reference.parameterTypes.map { it.toString() } == listOf("Ljava/io/FileFilter;"))) &&
+             instruction.opcode in setOf(Opcode.INVOKE_VIRTUAL, Opcode.INVOKE_VIRTUAL_RANGE)
++        val permissionCall = reference.name == "requestPermissions" &&
++            reference.returnType == "V" &&
++            reference.parameterTypes.map { it.toString() } == listOf("[Ljava/lang/String;", "I") &&
++            instruction.opcode in setOf(Opcode.INVOKE_VIRTUAL, Opcode.INVOKE_VIRTUAL_RANGE) &&
++            isActivity(reference.definingClass)
++        val reflectiveCall = allowReflection && reference.definingClass == "Ljava/lang/reflect/Method;" &&
++            reference.name == "invoke" && reference.returnType == "Ljava/lang/Object;" &&
++            reference.parameterTypes.map { it.toString() } == listOf("Ljava/lang/Object;", "[Ljava/lang/Object;") &&
++            instruction.opcode in setOf(Opcode.INVOKE_VIRTUAL, Opcode.INVOKE_VIRTUAL_RANGE)
+         val helper = when {
++            reflectiveCall -> "Ldev/armbat/GuestPermissions;"
++            permissionCall -> "Ldev/armbat/GuestPermissions;"
+             fileProbe -> "Ldev/armbat/GuestStorage;"
+             else -> when (reference.definingClass) {
+             PENDING_INTENT_CLASS ->
+@@ -590,12 +695,12 @@ object GuestDex {
+         val target = ImmutableMethodReference(
+             helper,
+             reference.name,
+-            if (fileProbe) listOf("Ljava/io/File;") + reference.parameterTypes else reference.parameterTypes,
++            when { reflectiveCall -> listOf("Ljava/lang/reflect/Method;") + reference.parameterTypes; permissionCall -> listOf("Landroid/app/Activity;") + reference.parameterTypes; fileProbe -> listOf("Ljava/io/File;") + reference.parameterTypes; else -> reference.parameterTypes },
+             reference.returnType,
+         )
+         return when (instruction) {
+             is Instruction35c -> ImmutableInstruction35c(
+-                if (fileProbe) Opcode.INVOKE_STATIC else instruction.opcode,
++                if (fileProbe || permissionCall || reflectiveCall) Opcode.INVOKE_STATIC else instruction.opcode,
+                 instruction.registerCount,
+                 instruction.registerC,
+                 instruction.registerD,
+@@ -605,7 +710,7 @@ object GuestDex {
+                 target,
+             )
+             is Instruction3rc -> ImmutableInstruction3rc(
+-                if (fileProbe) Opcode.INVOKE_STATIC_RANGE else instruction.opcode,
++                if (fileProbe || permissionCall || reflectiveCall) Opcode.INVOKE_STATIC_RANGE else instruction.opcode,
+                 instruction.registerCount,
+                 instruction.startRegister,
+                 target,
+diff --git a/app/src/main/java/dev/armbat/GuestPermissions.java b/app/src/main/java/dev/armbat/GuestPermissions.java
+new file mode 100644
+index 0000000..9b112fb
+--- /dev/null
++++ b/app/src/main/java/dev/armbat/GuestPermissions.java
+@@ -0,0 +1,57 @@
++package dev.armbat;
++
++import android.app.Activity;
++import android.os.Looper;
++import android.util.Log;
++import java.lang.reflect.InvocationTargetException;
++
++/** Bridge hosted Activity requests without changing Android permission decisions. */
++public final class GuestPermissions {
++    private GuestPermissions() {}
++
++    public static Object invoke(java.lang.reflect.Method method, Object receiver, Object[] args)
++            throws IllegalAccessException, InvocationTargetException {
++        if (method.getDeclaringClass() == Activity.class &&
++            method.getName().equals("requestPermissions") &&
++            method.getReturnType() == void.class &&
++            java.lang.reflect.Modifier.isPublic(method.getModifiers()) &&
++            java.util.Arrays.equals(method.getParameterTypes(), new Class<?>[]{String[].class, int.class}) &&
++            receiver instanceof Activity && args != null && args.length == 2 &&
++            (args[0] == null || args[0] instanceof String[]) && args[1] instanceof Integer) {
++            try {
++                requestPermissions((Activity) receiver, (String[]) args[0], (Integer) args[1]);
++                return null;
++            } catch (RuntimeException | Error failure) {
++                throw new InvocationTargetException(failure);
++            }
++        }
++        return method.invoke(receiver, args);
++    }
++
++    public static void requestPermissions(Activity activity, String[] permissions, int code) {
++        if (code < 0) throw new IllegalArgumentException("Negative permission request code");
++        if (permissions == null) throw new NullPointerException("permissions");
++        Activity parent = activity.getParent();
++        if (parent == null) {
++            activity.requestPermissions(permissions, code);
++            return;
++        }
++        final String[] requested = permissions.clone();
++        Runnable dispatch = () -> {
++            if (activity.isFinishing() || activity.isDestroyed()) return;
++            try {
++                Object handled = parent.getClass().getMethod("requestGuestPermissions",
++                    Activity.class, String[].class, int.class).invoke(parent, activity, requested, code);
++                if (Boolean.TRUE.equals(handled)) return;
++            } catch (InvocationTargetException failure) {
++                Log.w("Armbat", "Permission bridge invocation failed");
++                return;
++            } catch (ReflectiveOperationException failure) {
++                Log.w("Armbat", "Permission bridge unavailable");
++            }
++            activity.onRequestPermissionsResult(code, new String[0], new int[0]);
++        };
++        if (Looper.myLooper() == Looper.getMainLooper()) dispatch.run();
++        else parent.runOnUiThread(dispatch);
++    }
++}

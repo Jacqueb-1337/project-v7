@@ -172,7 +172,7 @@ public final class MainActivity extends Activity {
     private static final String PAUSE_ON_FOCUS_LOSS = "pause_on_focus_loss";
 
     void setModuleLauncher(Object launcher) {
-        if (moduleLauncher != launcher) guestActivityResults.clear();
+        if (moduleLauncher != launcher) { guestActivityResults.clear(); guestPermissionResults.clear(); }
         moduleLauncher = launcher;
     }
 
@@ -217,6 +217,52 @@ public final class MainActivity extends Activity {
     }
 
     private final GuestActivityResults<Activity> guestActivityResults = new GuestActivityResults<>();
+
+    private final GuestActivityResults<Activity> guestPermissionResults = new GuestActivityResults<>();
+    private int activeGuestPermissionRequest = -1;
+
+    /** Entry point for backend permission adapters, on the UI thread. */
+    public boolean requestGuestPermissions(Activity child, String[] permissions, int request) {
+        if (!ownsModuleActivity(child) || request < 0 || permissions == null) return false;
+        // Do not let a guest request a permission present only for the wrapper.
+        try {
+            android.content.pm.ActivityInfo gate = getPackageManager().getActivityInfo(
+                new android.content.ComponentName(this, AbiLaunchActivity.class),
+                android.content.pm.PackageManager.GET_META_DATA);
+            String declared = gate.metaData == null ? "" : gate.metaData.getString(GuestPermissionGate.META, "");
+            java.util.Set<String> allowed = new java.util.HashSet<>(java.util.Arrays.asList(declared.split(",")));
+            if (!allowed.containsAll(java.util.Arrays.asList(permissions))) {
+                child.onRequestPermissionsResult(request, new String[0], new int[0]);
+                return true;
+            }
+        } catch (android.content.pm.PackageManager.NameNotFoundException missing) {
+            child.onRequestPermissionsResult(request, new String[0], new int[0]);
+            return true;
+        }
+        if (activeGuestPermissionRequest >= 0) {
+            child.onRequestPermissionsResult(request, new String[0], new int[0]);
+            return true;
+        }
+        int code = guestPermissionResults.register(child, request);
+        activeGuestPermissionRequest = code;
+        try {
+            requestPermissions(permissions, code);
+        } catch (RuntimeException failure) {
+            activeGuestPermissionRequest = -1;
+            guestPermissionResults.take(code);
+            child.onRequestPermissionsResult(request, new String[0], new int[0]);
+        }
+        return true;
+    }
+
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request != activeGuestPermissionRequest) return;
+        activeGuestPermissionRequest = -1;
+        GuestActivityResults.Pending<Activity> pending = guestPermissionResults.take(request);
+        if (pending != null && ownsModuleActivity(pending.owner))
+            pending.owner.onRequestPermissionsResult(pending.request, permissions, results);
+    }
 
     private boolean ownsModuleActivity(Activity child) {
         if (!moduleBackend || moduleLauncher == null || child == null) return false;
@@ -1932,6 +1978,7 @@ public final class MainActivity extends Activity {
         clearSupervisorNotification();
         restartWhenStopped = false;
         guestActivityResults.clear();
+        guestPermissionResults.clear();
         if (moduleBackend) {
             invokeModuleHook("pv7.backend.destroyMethod");
             moduleLauncher = null;

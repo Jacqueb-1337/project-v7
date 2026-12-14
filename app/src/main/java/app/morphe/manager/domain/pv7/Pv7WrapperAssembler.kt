@@ -20,7 +20,15 @@ data class Pv7WrapperConfig(
     val versionCode: Int? = null,
     val launcherIcon: File? = null,
     val guestPackageName: String? = null,
-    val requestedPermissions: Set<String> = emptySet()
+    val requestedPermissions: Set<String> = emptySet(),
+    val permissionDeclarations: List<Pv7PermissionDeclaration>? = null
+)
+
+data class Pv7PermissionDeclaration(
+    val name: String,
+    val tag: String,
+    val maxSdkVersion: Int?,
+    val flags: Int?
 )
 
 interface Pv7StagedGuest { val root: File }
@@ -331,7 +339,8 @@ class Pv7WrapperAssembler {
             config.versionName?.takeIf { it.isNotBlank() }?.let(manifest::setVersionName)
             config.versionCode?.takeIf { it > 0 }?.let(manifest::setVersionCode)
 
-            (config.requestedPermissions + "android.permission.POST_NOTIFICATIONS")
+            config.permissionDeclarations?.let { applyGuestPermissionDeclarations(manifest, it) }
+            ((if (config.permissionDeclarations == null) config.requestedPermissions else emptySet()) + "android.permission.POST_NOTIFICATIONS")
                 .filter { it.isNotBlank() }
                 .forEach { permission ->
                     if (manifest.getUsesPermission(permission) == null) {
@@ -339,7 +348,11 @@ class Pv7WrapperAssembler {
                     }
                 }
             applyDocumentsProviders(manifest, selectedModules, config.packageName)
+            applyGuestPermissionLauncher(manifest, config)
             applyGuestRecoveryActivity(manifest)
+            if (selectedModules.any { it.id == Pv7GuestBackend.ARMBAT_MODULE }) {
+                applyLegacyHttpLibrary(manifest)
+            }
 
             when (guestPayload) {
                 is Pv7GuestPayload -> {
@@ -554,6 +567,116 @@ class Pv7WrapperAssembler {
                     zip.getInputStream(entry).use { input -> target.outputStream().use(input::copyTo) }
                 }
         }
+    }
+
+    private fun applyLegacyHttpLibrary(manifest: AndroidManifestBlock) {
+        val name = "org.apache.http.legacy"
+        val existing = manifest.listApplicationElementsByTag("uses-library").firstOrNull {
+            AndroidManifestBlock.getAndroidNameValue(it) == name
+        }
+        if (existing != null) return
+        manifest.orCreateApplicationElement.newElement("uses-library").apply {
+            getOrCreateAndroidAttribute("name", android.R.attr.name).setValueAsString(name)
+            getOrCreateAndroidAttribute("required", android.R.attr.required).setValueAsBoolean(false)
+        }
+    }
+
+    private val permissionTags = listOf("uses-permission", "uses-permission-sdk-23", "uses-permission-sdk-m")
+
+    fun readGuestPermissions(apkFile: File): List<Pv7PermissionDeclaration> {
+        val apk = ApkModule.loadApkFile(apkFile)
+        try {
+            val root = apk.androidManifestBlock.manifestElement
+            return permissionTags.flatMap { tag ->
+                root.listElements(tag).mapNotNull {
+                    val element = it as com.reandroid.arsc.chunk.xml.ResXmlElement
+                    val name = AndroidManifestBlock.getAndroidNameValue(element)
+                    if (name.isNullOrBlank()) null else Pv7PermissionDeclaration(
+                        name, tag,
+                        element.searchAttributeByResourceId(android.R.attr.maxSdkVersion)?.data,
+                        element.searchAttributeByResourceId(android.R.attr.usesPermissionFlags)?.data
+                    )
+                }
+            }.distinct()
+        } finally {
+            apk.close()
+        }
+    }
+
+    private fun applyGuestPermissionDeclarations(manifest: AndroidManifestBlock, declarations: List<Pv7PermissionDeclaration>) {
+        val root = manifest.manifestElement
+        val names = declarations.map { it.name }.toSet() - "android.permission.POST_NOTIFICATIONS"
+        root.removeElementsIf { node ->
+            val e = node as? com.reandroid.arsc.chunk.xml.ResXmlElement ?: return@removeElementsIf false
+            e.name in permissionTags && AndroidManifestBlock.getAndroidNameValue(e) in names
+        }
+        for (d in declarations.filter { it.name in names }.distinct()) {
+            val e = root.newElement(d.tag)
+            e.getOrCreateAndroidAttribute("name", android.R.attr.name).setValueAsString(d.name)
+            d.maxSdkVersion?.let {
+                e.getOrCreateAndroidAttribute("maxSdkVersion", android.R.attr.maxSdkVersion).apply {
+                    setValueType(com.reandroid.arsc.value.ValueType.DEC)
+                    setData(it)
+                }
+            }
+            d.flags?.let {
+                e.getOrCreateAndroidAttribute("usesPermissionFlags", android.R.attr.usesPermissionFlags).apply {
+                    setValueType(com.reandroid.arsc.value.ValueType.HEX)
+                    setData(it)
+                }
+            }
+        }
+    }
+    private fun applyGuestPermissionLauncher(manifest: AndroidManifestBlock, config: Pv7WrapperConfig) {
+        val gate = "app.projectv7.wrapper.AbiLaunchActivity"
+        val host = "app.projectv7.wrapper.MainActivity"
+        val existing = manifest.listApplicationElementsByTag("activity").firstOrNull {
+            AndroidManifestBlock.getAndroidNameValue(it) == gate
+        }
+        fun name(e: com.reandroid.arsc.chunk.xml.ResXmlElement, v: String) {
+            e.getOrCreateAndroidAttribute("name", android.R.attr.name).setValueAsString(v)
+        }
+        val launcher = existing ?: manifest.orCreateApplicationElement.newElement("activity").also {
+            val main = manifest.listApplicationElementsByTag("activity").first { e ->
+                AndroidManifestBlock.getAndroidNameValue(e) == host
+            }
+            name(it, gate)
+            it.getOrCreateAndroidAttribute("exported", android.R.attr.exported).setValueAsBoolean(true)
+            main.removeElementsIf { node ->
+                val f = node as? com.reandroid.arsc.chunk.xml.ResXmlElement ?: return@removeElementsIf false
+                f.listElements("category").any { c ->
+                    AndroidManifestBlock.getAndroidNameValue(c as com.reandroid.arsc.chunk.xml.ResXmlElement) == "android.intent.category.LAUNCHER"
+                }
+            }
+            val filter = it.newElement("intent-filter")
+            name(filter.newElement("action"), "android.intent.action.MAIN")
+            name(filter.newElement("category"), "android.intent.category.LAUNCHER")
+            addPermissionLauncherTargets(it, host)
+        }
+        addPermissionLauncherMetadata(launcher, config)
+    }
+
+    private fun addPermissionLauncherTargets(
+        launcher: com.reandroid.arsc.chunk.xml.ResXmlElement, host: String
+    ) {
+        for (key in listOf("pv7.launch.arm32", "pv7.launch.arm64")) {
+            val entry = launcher.newElement("meta-data")
+            entry.getOrCreateAndroidAttribute("name", android.R.attr.name).setValueAsString(key)
+            entry.getOrCreateAndroidAttribute("value", android.R.attr.value).setValueAsString(host)
+        }
+    }
+
+    private fun addPermissionLauncherMetadata(
+        launcher: com.reandroid.arsc.chunk.xml.ResXmlElement, config: Pv7WrapperConfig
+    ) {
+        val key = "pv7.guest.permissions"
+        val declared = (config.permissionDeclarations?.map { it.name } ?: config.requestedPermissions.toList()).filter { it.isNotBlank() }.sorted().joinToString(",")
+        if (declared.isEmpty()) return
+        val entry = launcher.listElements("meta-data").firstOrNull {
+            AndroidManifestBlock.getAndroidNameValue(it as com.reandroid.arsc.chunk.xml.ResXmlElement) == key
+        } as? com.reandroid.arsc.chunk.xml.ResXmlElement ?: launcher.newElement("meta-data")
+        entry.getOrCreateAndroidAttribute("name", android.R.attr.name).setValueAsString(key)
+        entry.getOrCreateAndroidAttribute("value", android.R.attr.value).setValueAsString(declared)
     }
 
     private fun applyGuestRecoveryActivity(manifest: AndroidManifestBlock) {

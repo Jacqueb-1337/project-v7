@@ -2521,6 +2521,7 @@ class HomeViewModel(
 
     private fun auditPv7Target(target: Pv7AppTarget, apk: File?, plan: Pv7ResolutionPlan): Pv7AppTarget {
         if (target.engine?.id != "unity" || apk == null) return target.copy(runtimeAudit = null)
+        if (Pv7GuestBackend.ARMBAT_MODULE in plan.selectedModuleIds) return target.copy(runtimeAudit = null)
         val runtime = Pv7RuntimeImportAuditor.runtimeOverride(plan.visibleModules.filter { it.selected }.map { it.manifest })
         val path = "assets/pv7/runtime-import-handlers.txt"
         val scope = runtime?.name ?: "Base host template"

@@ -1,0 +1,30 @@
+{
+    "id":  "extreme-car-driving-4.12-armbat",
+    "packageId":  "com.aim.racing",
+    "versions":  [
+                     "4.12"
+                 ],
+    "abis":  [
+                 "armeabi-v7a"
+             ],
+    "engines":  [
+                    "unity"
+                ],
+    "engineVersions":  [
+                           "4.6.9f1"
+                       ],
+    "recommendedModules":  [
+                               "core-compat",
+                               "armbat-compat"
+                           ],
+    "blacklist":  [
+                      {
+                          "moduleId":  "unity-4.6-compat",
+                          "reason":  "Legacy Unity runtime has incomplete import coverage for this version; ARMbat gameplay verified."
+                      }
+                  ],
+    "maintainer":  "Project V7",
+    "tested":  true,
+    "playable":  true,
+    "notes":  "City driving verified on ARMbat; legacy Ads and analytics compatibility remains under investigation."
+}

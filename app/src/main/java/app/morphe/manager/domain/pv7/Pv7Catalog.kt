@@ -165,6 +165,10 @@ object Pv7CatalogResolver {
 
         fun engineMismatch(module: Pv7ModuleManifest): Boolean {
             if (profile == null && module.isRuntimeBackend) return false
+            // An exact tested profile may select ARMbat for a different detected engine.
+            if (module.id == Pv7GuestBackend.ARMBAT_MODULE && profile?.tested == true &&
+                profile.versions.isNotEmpty() && target.versionName in profile.versions &&
+                module.id in profile.recommendedModules && Pv7GuestBackend.isArm32Only(target)) return false
             val engine = target.engine?.id ?: return false
             return module.targets.engines.isNotEmpty() && engine !in module.targets.engines
         }

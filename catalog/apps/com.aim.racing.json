@@ -1,0 +1,14 @@
+{
+    "packageName":  "com.aim.racing",
+    "displayName":  "Extreme Car Driving Simulator",
+    "recommendedVersion":  "4.12",
+    "versions":  [
+                     "4.12"
+                 ],
+    "pinnedByDefault":  false,
+    "engine":  "ARMbat",
+    "experimental":  true,
+    "gameplayTested":  true,
+    "notes":  "City driving verified with ARMbat; legacy Ads and analytics compatibility remains under investigation.",
+    "iconUrl":  "https://raw.githubusercontent.com/Jacqueb-1337/project-v7/main/catalog/apps/icons/com.aim.racing.png"
+}

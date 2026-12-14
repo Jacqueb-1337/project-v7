@@ -575,7 +575,8 @@ class PatcherWorker(
                             versionCode = sourceVersionCode,
                             launcherIcon = launcherIcon,
                             guestPackageName = guestPackage,
-                            requestedPermissions = sourceInfo?.requestedPermissions?.toSet().orEmpty()
+                            requestedPermissions = sourceInfo?.requestedPermissions?.toSet().orEmpty(),
+                            permissionDeclarations = assembler.readGuestPermissions(inputFile)
                         ),
                         assets = applicationContext.assets,
                         selectedModules = pv7BuildPlan.selectedModules

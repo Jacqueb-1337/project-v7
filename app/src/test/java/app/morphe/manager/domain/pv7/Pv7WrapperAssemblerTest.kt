@@ -74,10 +74,17 @@ class Pv7WrapperAssemblerTest {
                         "android.permission.WRITE_EXTERNAL_STORAGE",
                         "android.permission.READ_EXTERNAL_STORAGE",
                         "android.permission.RECORD_AUDIO"
+                    ),
+                    permissionDeclarations = listOf(
+                        Pv7PermissionDeclaration("android.permission.INTERNET", "uses-permission", null, null),
+                        Pv7PermissionDeclaration("android.permission.WRITE_EXTERNAL_STORAGE", "uses-permission", 28, null),
+                        Pv7PermissionDeclaration("android.permission.READ_EXTERNAL_STORAGE", "uses-permission", 32, null),
+                        Pv7PermissionDeclaration("android.permission.RECORD_AUDIO", "uses-permission-sdk-23", null, null),
+                        Pv7PermissionDeclaration("android.permission.BLUETOOTH_SCAN", "uses-permission", null, 65536)
                     )
                 ),
                 assets = uninitializedAssetManager(),
-                selectedModules = listOf(module)
+                selectedModules = listOf(module, Pv7ModuleManifest(id = Pv7GuestBackend.ARMBAT_MODULE, name = "ARMbat", version = "1", kind = Pv7ModuleKind.GENERAL, description = "test"))
             )
 
             assertTrue(output.isFile)
@@ -89,10 +96,30 @@ class Pv7WrapperAssemblerTest {
             val apk = ApkModule.loadApkFile(output)
             try {
                 val manifest = apk.androidManifestBlock
+                val httpLibrary = assertNotNull(manifest.listApplicationElementsByTag("uses-library")
+                    .singleOrNull { com.reandroid.arsc.chunk.xml.AndroidManifestBlock.getAndroidNameValue(it) == "org.apache.http.legacy" })
+                assertEquals(0, httpLibrary.searchAttributeByName("required")?.data)
                 assertTrue("android.permission.WRITE_EXTERNAL_STORAGE" in manifest.usesPermissions)
                 assertTrue("android.permission.READ_EXTERNAL_STORAGE" in manifest.usesPermissions)
-                assertTrue("android.permission.RECORD_AUDIO" in manifest.usesPermissions)
+                val declared = Pv7WrapperAssembler().readGuestPermissions(output).associateBy { it.name }
+                assertEquals(28, declared["android.permission.WRITE_EXTERNAL_STORAGE"]?.maxSdkVersion)
+                assertEquals(32, declared["android.permission.READ_EXTERNAL_STORAGE"]?.maxSdkVersion)
+                assertEquals("uses-permission-sdk-23", declared["android.permission.RECORD_AUDIO"]?.tag)
+                assertEquals(65536, declared["android.permission.BLUETOOTH_SCAN"]?.flags)
                 assertTrue("android.permission.POST_NOTIFICATIONS" in manifest.usesPermissions)
+
+                assertEquals("app.projectv7.wrapper.AbiLaunchActivity", manifest.mainActivityClassName)
+                val gate = assertNotNull(manifest.mainActivity)
+                val metadata = gate.listElements("meta-data").associate {
+                    val e = it as com.reandroid.arsc.chunk.xml.ResXmlElement
+                    com.reandroid.arsc.chunk.xml.AndroidManifestBlock.getAndroidNameValue(e) to
+                        e.searchAttributeByName("value")?.valueAsString
+                }
+                assertEquals("app.projectv7.wrapper.MainActivity", metadata["pv7.launch.arm32"])
+                assertEquals("app.projectv7.wrapper.MainActivity", metadata["pv7.launch.arm64"])
+                assertEquals(setOf("android.permission.INTERNET", "android.permission.READ_EXTERNAL_STORAGE",
+                    "android.permission.WRITE_EXTERNAL_STORAGE", "android.permission.RECORD_AUDIO", "android.permission.BLUETOOTH_SCAN"),
+                    metadata["pv7.guest.permissions"]?.split(",")?.toSet())
 
                 val recovery = assertNotNull(manifest.listApplicationElementsByTag("activity")
                     .singleOrNull { com.reandroid.arsc.chunk.xml.AndroidManifestBlock

@@ -14,6 +14,46 @@ public final class AbiLaunchActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (state != null && state.getBoolean("pv7.permission.pending")) {
+            waiting = true;
+            return;
+        }
+        try {
+            ActivityInfo info = getPackageManager().getActivityInfo(
+                    getComponentName(), PackageManager.GET_META_DATA);
+            String[] missing = GuestPermissionGate.pending(this,
+                    info.metaData == null ? null : info.metaData.getString(GuestPermissionGate.META));
+            if (missing.length != 0) {
+                waiting = true;
+                requestPermissions(missing, GuestPermissionGate.REQUEST);
+                android.content.SharedPreferences.Editor seen = getSharedPreferences(GuestPermissionGate.META, 0).edit();
+                for (String permission : missing) seen.putBoolean(permission, true);
+                seen.apply();
+                return;
+            }
+        } catch (PackageManager.NameNotFoundException | RuntimeException failure) {
+            waiting = false;
+            android.util.Log.w("PV7HOST", "Permission request failed", failure);
+        }
+        launchGuest();
+    }
+
+    private boolean waiting;
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putBoolean("pv7.permission.pending", waiting);
+    }
+
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request == GuestPermissionGate.REQUEST && waiting) {
+            waiting = false;
+            launchGuest();
+        }
+    }
+
+    private void launchGuest() {
         try {
             ActivityInfo info = getPackageManager().getActivityInfo(
                     getComponentName(), PackageManager.GET_META_DATA);

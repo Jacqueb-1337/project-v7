@@ -121,3 +121,28 @@ Apply patch 0013 after 0012. Embedded launchers initialize the existing DEX stag
 Release Kotlin/Java compilation, benign ZIP regression, and on-device ART fixture passed (nested File construction, OBB write, secondary DEX loading, read-only staging and byte equality). Full guest launcher/game testing remains outstanding. Runtime DEX class inventory is 7715, adding only GuestFile and GuestObbPath. Dependency DEX, native libraries, host template and billing module remain unchanged.
 
 0.3.18: Resolve legacy guest native-library paths, use natural display orientation, and provide N64oid's opt-in ROM chooser root. Java-hosted controller events are forwarded by core-compat 1.1.4. NativeActivity input routing is unchanged.
+
+## Guest permission identity (0.3.19)
+
+Patch 0015 maps archive self-permission checks to the actual host package and restricts the legacy storage fallback to storage permissions. MergePermission.java replaces only checkPermission in the pinned classes2.dex. The wrapper assembler declares optional org.apache.http.legacy for ARMbat. Device regression testing pending.
+
+## Guest runtime permission interception (0.3.19 candidate)
+
+Patch 0016 extends the DEX rewrite to Activity requests, archive-wide
+inheritance and statically recognized reflective Activity permission lookups.
+Unknown reflection and JNI callers are not rewritten. Cache revision 12.
+Compile the patched GuestDex Kotlin source with compatible Kotlin 2.2
+metadata and GuestPermissions Java source, D8 both into a patch DEX, then
+use MergeGuestPermissions.java with the verified 0.3.19 identity-fix
+baseline. It checks the GuestDex public ABI, removed internal references
+and the complete class inventory. Native libraries and platform/dependency
+DEX are unchanged. Update runtime.sha256 and validate the catalog.
+
+The permission-tests fixtures exercise direct, inherited, cross-DEX,
+reflective, unrelated and register-range call sites on the JVM with
+dexlib2 3.0.3, Kotlin stdlib, compiled runtime classes and Android SDK.
+Compile PermissionFixture with the SDK and D8 it. Compile Parent and
+Child together but D8 each separately. Verify and VerifyMulti inspect
+the rewritten fixtures; VerifyRange checks register preservation. The
+ArmbatLog and Environment stubs are test-only, not runtime inputs.
+Device consent/callback tests remain required.

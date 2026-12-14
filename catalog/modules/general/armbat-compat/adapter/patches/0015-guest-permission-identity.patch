@@ -1,0 +1,14 @@
+diff --git a/app/src/main/java/dev/armbat/GuestPackageManager.java b/app/src/main/java/dev/armbat/GuestPackageManager.java
+--- a/app/src/main/java/dev/armbat/GuestPackageManager.java
++++ b/app/src/main/java/dev/armbat/GuestPackageManager.java
+@@ -384,6 +384,8 @@
+     public int checkPermission(java.lang.String arg0, java.lang.String arg1) {
+-        if (holdsLegacyStorage(arg1)) {
++        if (("android.permission.READ_EXTERNAL_STORAGE".equals(arg0)
++                || "android.permission.WRITE_EXTERNAL_STORAGE".equals(arg0))
++                && holdsLegacyStorage(arg1)) {
+             return PackageManager.PERMISSION_GRANTED;
+         }
+-        return base.checkPermission(arg0, arg1);
++        return base.checkPermission(arg0, isArchivePackage(arg1) ? hostPackage : arg1);
+     }
