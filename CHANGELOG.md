@@ -1,3 +1,10 @@
+## [1.53.1](https://github.com/Jacqueb-1337/project-v7/compare/v1.53.0...v1.53.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **pv7:** preserve guest permissions and support Extreme Driving on ARMbat ([d125fd7](https://github.com/Jacqueb-1337/project-v7/commit/d125fd747d68003933fa83bf68c3d194dbbf3dc5))
+
 # [1.53.0](https://github.com/Jacqueb-1337/project-v7/compare/v1.52.0...v1.53.0) (2026-12-12)
 
 
