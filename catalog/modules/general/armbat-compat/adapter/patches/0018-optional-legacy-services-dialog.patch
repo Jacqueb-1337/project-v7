@@ -1,0 +1,99 @@
+diff --git a/app/src/main/java/dev/armbat/GuestDex.kt b/app/src/main/java/dev/armbat/GuestDex.kt
+index 6769a8d..a1f2a59 100644
+--- a/app/src/main/java/dev/armbat/GuestDex.kt
++++ b/app/src/main/java/dev/armbat/GuestDex.kt
+@@ -35,6 +35,10 @@ import com.android.tools.smali.dexlib2.rewriter.InstructionRewriter
+ import com.android.tools.smali.dexlib2.rewriter.Rewriter
+ import com.android.tools.smali.dexlib2.rewriter.RewriterModule
+ import com.android.tools.smali.dexlib2.rewriter.Rewriters
++import com.android.tools.smali.dexlib2.iface.Method
++import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
++import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
++import com.android.tools.smali.dexlib2.builder.instruction.*
+ import java.io.File
+ import java.io.IOException
+ import java.security.MessageDigest
+@@ -76,7 +80,7 @@ import java.util.zip.ZipFile
+ object GuestDex {
+ 
+     /** Bump when the rewrite rules or the cache layout change. */
+-    private const val CACHE_VERSION = 13
++    private const val CACHE_VERSION = 14
+ 
+     private const val CACHE_MARKER = ".ok"
+     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
+@@ -192,7 +196,7 @@ object GuestDex {
+         onStage?.invoke(LaunchStage.DEX_READ)
+         if (!GuestDexScan.containsAny(
+                 file,
+-                rules.map { it.first } + listOf(PENDING_INTENT_CLASS, ENVIRONMENT_CLASS, DEX_CLASS_LOADER_CLASS, "Ljava/io/File;", "requestPermissions"),
++                rules.map { it.first } + listOf(PENDING_INTENT_CLASS, ENVIRONMENT_CLASS, DEX_CLASS_LOADER_CLASS, "Ljava/io/File;", "requestPermissions", "GooglePlayServicesUtil"),
+             )
+         ) {
+             ArmbatLog.i("Armbat", "dex paths: ${file.name} unchanged")
+@@ -233,7 +237,15 @@ object GuestDex {
+             activityTypes[type] = false
+             return false
+         }
++        val optionalGms = packageName == "com.aim.racing" &&
++            MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) } ==
++                "fd98e981ee6449462a560693181e64ccce37b649f1e9e7aa58235bf189395840"
+         val rewriter = DexRewriter(object : RewriterModule() {
++            override fun getMethodRewriter(rewriters: Rewriters): Rewriter<com.android.tools.smali.dexlib2.iface.Method> =
++                Rewriter { method ->
++                    val rewritten = com.android.tools.smali.dexlib2.rewriter.MethodRewriter(rewriters).rewrite(method)
++                    if (optionalGms) optionalServicesDialog(rewritten) else rewritten
++                }
+             override fun getMethodImplementationRewriter(rewriters: Rewriters): Rewriter<com.android.tools.smali.dexlib2.iface.MethodImplementation> =
+                 Rewriter { impl ->
+                     if (!hasReflectivePermissions) return@Rewriter com.android.tools.smali.dexlib2.rewriter.MethodImplementationRewriter(rewriters).rewrite(impl)
+@@ -666,6 +678,25 @@ private fun reflectivePermissionCalls(
+     return result
+ }
+ 
++    private fun optionalServicesDialog(method: Method): Method {
++        if (method.definingClass != "Lcom/google/android/gms/common/GooglePlayServicesUtil;" ||
++            method.name != "getErrorDialog" || method.returnType != "Landroid/app/Dialog;" ||
++            method.parameterTypes.map { it.toString() } != listOf("I", "Landroid/app/Activity;", "I", "Landroid/content/DialogInterface$" + "OnCancelListener;") ||
++            method.accessFlags and 8 == 0) return method
++        val impl = method.implementation ?: return method
++        if (impl.registerCount != 5) return method
++        val body = MutableMethodImplementation(impl)
++        val original = body.newLabelForIndex(0)
++        body.addInstruction(0, BuilderInstruction11n(Opcode.CONST_4, 0, 1))
++        body.addInstruction(1, BuilderInstruction22t(Opcode.IF_NE, 1, 0, original))
++        body.addInstruction(2, BuilderInstruction35c(Opcode.INVOKE_STATIC, 2, 2, 4, 0, 0, 0,
++            ImmutableMethodReference("Ldev/armbat/GuestPermissions;", "optionalMissingServicesDialog",
++                listOf("Landroid/app/Activity;", "Landroid/content/DialogInterface$" + "OnCancelListener;"), "Landroid/app/Dialog;")))
++        body.addInstruction(3, BuilderInstruction11x(Opcode.MOVE_RESULT_OBJECT, 0))
++        body.addInstruction(4, BuilderInstruction11x(Opcode.RETURN_OBJECT, 0))
++        return ImmutableMethod(method.definingClass, method.name, method.parameters, method.returnType, method.accessFlags, method.annotations, method.hiddenApiRestrictions, body)
++    }
++
+     private fun redirect(instruction: Instruction, isActivity: (String) -> Boolean, allowReflection: Boolean = false): Instruction? {
+         val reference = (instruction as? ReferenceInstruction)?.reference
+             as? MethodReference ?: return null
+diff --git a/app/src/main/java/dev/armbat/GuestPermissions.java b/app/src/main/java/dev/armbat/GuestPermissions.java
+index 9b112fb..9923d06 100644
+--- a/app/src/main/java/dev/armbat/GuestPermissions.java
++++ b/app/src/main/java/dev/armbat/GuestPermissions.java
+@@ -28,6 +28,19 @@ public final class GuestPermissions {
+         return method.invoke(receiver, args);
+     }
+ 
++    /** Optional legacy Play Games resolution UI; service status remains unavailable. */
++    public static android.app.Dialog optionalMissingServicesDialog(
++            Activity activity, android.content.DialogInterface.OnCancelListener listener) {
++        android.app.Dialog dialog = new android.app.Dialog(activity) {
++            @Override public void show() {
++                Log.i("Armbat", "Optional legacy Play Games resolution dismissed");
++                cancel();
++            }
++        };
++        dialog.setOnCancelListener(listener);
++        return dialog;
++    }
++
+     public static void requestPermissions(Activity activity, String[] permissions, int code) {
+         if (code < 0) throw new IllegalArgumentException("Negative permission request code");
+         if (permissions == null) throw new NullPointerException("permissions");

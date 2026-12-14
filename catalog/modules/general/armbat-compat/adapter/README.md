@@ -146,3 +146,13 @@ Child together but D8 each separately. Verify and VerifyMulti inspect
 the rewritten fixtures; VerifyRange checks register preservation. The
 ArmbatLog and Environment stubs are test-only, not runtime inputs.
 Device consent/callback tests remain required.
+
+## Optional Play Games resolution and native input (0.3.21)
+Patch 0018 guards the exact Extreme Driving 4.12 original DEX SHA-256 and
+GooglePlayServicesUtil.getErrorDialog missing-services status (1).
+The nonmodal dialog cancels instead of opening a recovery window.
+Service availability, authentication, purchases and other errors are unchanged.
+Cache revision 14. VerifyGms checks the actual original DEX guard and
+original branch. The module input adapter now routes native activities
+through GuestNatives.touch using the mapped MotionEvent; existing host
+gesture cancellation applies. Device verification remains pending.

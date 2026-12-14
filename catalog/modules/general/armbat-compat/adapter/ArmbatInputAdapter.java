@@ -16,8 +16,9 @@ public final class ArmbatInputAdapter {
         if (!"dev.armbat.GuestLauncher$GuestFrame".equals(frameClass.getName())) return false;
         try {
             Activity guest = (Activity) readFrameField(frame, "guest");
+            boolean nativeActivity = false;
             for (Class<?> type = guest.getClass(); type != null; type = type.getSuperclass()) {
-                if ("android.app.NativeActivity".equals(type.getName())) return false;
+                if ("android.app.NativeActivity".equals(type.getName())) { nativeActivity = true; break; }
             }
             int action = event.getActionMasked();
             if (action != android.view.MotionEvent.ACTION_DOWN && !activeGestures.containsKey(frame)) {
@@ -37,6 +38,16 @@ public final class ArmbatInputAdapter {
                 transform.setScale(1f / scale, 1f / scale);
                 transform.postTranslate(-(x + location[0]) / scale, -(y + location[1]) / scale);
                 mapped.transform(transform);
+                if (nativeActivity) {
+                    Class<?> natives = Class.forName("dev.armbat.GuestNatives", false, frameClass.getClassLoader());
+                    Object singleton = natives.getField("INSTANCE").get(null);
+                    java.lang.reflect.Method touch = natives.getMethod("touch", android.view.MotionEvent.class);
+                    if (action == android.view.MotionEvent.ACTION_DOWN) activeGestures.put(frame, true);
+                    else if (action == android.view.MotionEvent.ACTION_CANCEL || action == android.view.MotionEvent.ACTION_UP)
+                        activeGestures.remove(frame);
+                    if (Boolean.TRUE.equals(touch.invoke(singleton, mapped))) return true;
+                    // No native queue: use the existing Java dispatch below.
+                }
                 java.lang.reflect.Method normalize = frameClass.getDeclaredMethod(
                         "withGuestRawCoordinates", android.view.MotionEvent.class);
                 normalize.setAccessible(true);
