@@ -1,0 +1,52 @@
+diff --git a/app/src/main/java/dev/armbat/GuestDex.kt b/app/src/main/java/dev/armbat/GuestDex.kt
+index f5aecbd..6769a8d 100644
+--- a/app/src/main/java/dev/armbat/GuestDex.kt
++++ b/app/src/main/java/dev/armbat/GuestDex.kt
+@@ -76,7 +76,7 @@ import java.util.zip.ZipFile
+ object GuestDex {
+ 
+     /** Bump when the rewrite rules or the cache layout change. */
+-    private const val CACHE_VERSION = 12
++    private const val CACHE_VERSION = 13
+ 
+     private const val CACHE_MARKER = ".ok"
+     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
+@@ -192,7 +192,7 @@ object GuestDex {
+         onStage?.invoke(LaunchStage.DEX_READ)
+         if (!GuestDexScan.containsAny(
+                 file,
+-                rules.map { it.first } + listOf(PENDING_INTENT_CLASS, ENVIRONMENT_CLASS, DEX_CLASS_LOADER_CLASS, "Ljava/io/File;", "requestPermissions", "Ljava/lang/reflect/Method;"),
++                rules.map { it.first } + listOf(PENDING_INTENT_CLASS, ENVIRONMENT_CLASS, DEX_CLASS_LOADER_CLASS, "Ljava/io/File;", "requestPermissions"),
+             )
+         ) {
+             ArmbatLog.i("Armbat", "dex paths: ${file.name} unchanged")
+@@ -204,7 +204,11 @@ object GuestDex {
+             ArmbatLog.w("Armbat", "dex ${file.name} not readable: $error")
+             return
+         }
+-        val parents = archiveParents + dex.classes.associate { it.type to it.superclass }
++        val hasPermissionCalls = GuestDexScan.containsAny(file, listOf("requestPermissions"))
++        val hasReflectivePermissions = hasPermissionCalls &&
++            GuestDexScan.containsAny(file, listOf("Ljava/lang/reflect/Method;"))
++        val parents = if (hasPermissionCalls) archiveParents +
++            dex.classes.associate { it.type to it.superclass } else emptyMap()
+         val activityTypes = mutableMapOf<String, Boolean>()
+         fun isActivity(type: String): Boolean {
+             activityTypes[type]?.let { return it }
+@@ -232,6 +236,7 @@ object GuestDex {
+         val rewriter = DexRewriter(object : RewriterModule() {
+             override fun getMethodImplementationRewriter(rewriters: Rewriters): Rewriter<com.android.tools.smali.dexlib2.iface.MethodImplementation> =
+                 Rewriter { impl ->
++                    if (!hasReflectivePermissions) return@Rewriter com.android.tools.smali.dexlib2.rewriter.MethodImplementationRewriter(rewriters).rewrite(impl)
+                     val instructions = impl.instructions.toList()
+                     val proven = reflectivePermissionCalls(impl, instructions)
+                     if (proven.isEmpty()) {
+@@ -462,7 +467,7 @@ object GuestDex {
+         onStage: ((LaunchStage) -> Unit)? = null
+     ) {
+         val parents = mutableMapOf<String, String?>()
+-        for (file in files) {
++        if (files.size > 1 && files.any { GuestDexScan.containsAny(it, listOf("requestPermissions")) }) for (file in files) {
+             val dex = DexFileFactory.loadDexFile(file, Opcodes.getDefault())
+             for (entry in dex.classes) {
+                 if (!parents.containsKey(entry.type)) parents[entry.type] = entry.superclass

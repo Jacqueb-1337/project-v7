@@ -4,6 +4,7 @@ import android.app.Activity;
 
 public final class ArmbatInputAdapter {
     private ArmbatInputAdapter() {}
+    private static final java.util.WeakHashMap<android.view.View, Boolean> activeGestures = new java.util.WeakHashMap<>();
 
     // The ARMbat frame prioritizes the native input queue. Java guest
     // activities need the window dispatch path even if that queue is alive.
@@ -17,6 +18,11 @@ public final class ArmbatInputAdapter {
             Activity guest = (Activity) readFrameField(frame, "guest");
             for (Class<?> type = guest.getClass(); type != null; type = type.getSuperclass()) {
                 if ("android.app.NativeActivity".equals(type.getName())) return false;
+            }
+            int action = event.getActionMasked();
+            if (action != android.view.MotionEvent.ACTION_DOWN && !activeGestures.containsKey(frame)) {
+                // Never deliver the tail of a gesture that began in a dismissed dialog.
+                return true;
             }
             float scale = (Float) readFrameField(frame, "factor");
             if (scale <= 0) return false;
@@ -35,6 +41,9 @@ public final class ArmbatInputAdapter {
                         "withGuestRawCoordinates", android.view.MotionEvent.class);
                 normalize.setAccessible(true);
                 raw = (android.view.MotionEvent) normalize.invoke(frame, mapped);
+                if (action == android.view.MotionEvent.ACTION_DOWN) activeGestures.put(frame, true);
+                else if (action == android.view.MotionEvent.ACTION_CANCEL || action == android.view.MotionEvent.ACTION_UP)
+                    activeGestures.remove(frame);
                 guest.dispatchTouchEvent(raw);
                 return true;
             } finally {
@@ -42,6 +51,7 @@ public final class ArmbatInputAdapter {
                 mapped.recycle();
             }
         } catch (ReflectiveOperationException failure) {
+            activeGestures.remove(frame);
             android.util.Log.w("PV7HOST", "Could not dispatch Java guest touch", failure);
             return false;
         }

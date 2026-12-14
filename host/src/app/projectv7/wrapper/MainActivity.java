@@ -187,10 +187,13 @@ public final class MainActivity extends Activity {
         if (moduleBackend && (moduleFault != null || storageRecoveryActive)) return super.dispatchTouchEvent(event);
         if (moduleBackend && moduleContentAttached && moduleInputAdapter != null) {
             try {
+                if (event.getActionMasked() == MotionEvent.ACTION_DOWN) cancelGuestTouch("new module down");
+                rememberGuestTouch(event);
                 if (Boolean.TRUE.equals(moduleInputAdapter.invoke(null, this, event))) return true;
+                clearGuestTouch();
             } catch (ReflectiveOperationException failure) {
+                clearGuestTouch();
                 Log.w("PV7HOST", "Backend input adapter failed", failure);
-                moduleInputAdapter = null;
             }
         }
         return super.dispatchTouchEvent(event);
@@ -434,9 +437,20 @@ public final class MainActivity extends Activity {
         if (event == null) return;
         try {
             event.setAction(MotionEvent.ACTION_CANCEL);
-            forwardGuestTouch(event);
+            if (moduleBackend) {
+                if (moduleInputAdapter != null && moduleContentAttached) {
+                    try { moduleInputAdapter.invoke(null, this, event); }
+                    catch (ReflectiveOperationException failure) {
+                        Log.w("PV7HOST", "Module gesture cancellation failed", failure);
+                    }
+                }
+            } else forwardGuestTouch(event);
             Log.i("PV7HOST", "PV7INPUT cancel: " + reason);
         } finally { event.recycle(); }
+    }
+    private void clearGuestTouch() {
+        if (lastGuestTouch != null) lastGuestTouch.recycle();
+        lastGuestTouch = null;
     }
     private MotionEvent lastGuestTouch;
     private void forwardGuestTouch(MotionEvent event) {
