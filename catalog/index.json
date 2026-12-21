@@ -30,7 +30,8 @@
                      "profiles/com.androidemu.n64/2.7.json",
                      "profiles/com.paradoxplaza.prisonarchitect/2.0.9.json",
                      "profiles/com.paradoxplaza.prisonarchitect/2.0.8.json",
-                     "profiles/com.aim.racing/4.12.json"
+                     "profiles/com.aim.racing/4.12.json",
+                     "profiles/com.elevenbitstudios.spacecom/1.0.21.json"
                  ],
     "apps":  [
                  "apps/com.dts.freefireth.json",
@@ -41,6 +42,7 @@
                  "apps/com.mojang.minecraftpe.json",
                  "apps/com.androidemu.n64.json",
                  "apps/com.paradoxplaza.prisonarchitect.json",
-                 "apps/com.aim.racing.json"
+                 "apps/com.aim.racing.json",
+                 "apps/com.elevenbitstudios.spacecom.json"
              ]
 }

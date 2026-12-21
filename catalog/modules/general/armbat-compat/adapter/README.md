@@ -156,3 +156,15 @@ Cache revision 14. VerifyGms checks the actual original DEX guard and
 original branch. The module input adapter now routes native activities
 through GuestNatives.touch using the mapped MotionEvent; existing host
 gesture cancellation applies. Device verification remains pending.
+
+## SPACECOM graphics compatibility (0.3.22)
+
+Dane Powell contributed PR #50, based on 0.3.18, reporting SPACECOM 1.0.21
+menu, audio, and skirmish gameplay on Pixel 8. Apply graphics patches
+0019-0021 after 0018; 0019 adds ES 3.1 program queries, 0020 rejects
+contexts above the advertised ES 3.0, and 0021 backports the final
+reviewed ARMbat PR #305 uniform block queries (driver error semantics,
+guest-range checks, bounded uniformCount). Existing permission, input,
+DEX and storage changes remain in place. Rebuild the native runtime from
+the pinned revision with NDK r28c; retest existing ARMbat games. The
+rebased runtime has not yet been gameplay tested.
