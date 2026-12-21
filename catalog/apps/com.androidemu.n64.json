@@ -9,5 +9,5 @@
     "engine":  "ARMbat",
     "experimental":  true,
     "gameplayTested":  true,
-    "notes":  "Mario 64 gameplay confirmed. Import raw ROM files via supervisor."
+    "notes":  "Mario 64 gameplay confirmed. Import raw ROM files via supervisor. Press Back in-game for the emulator menu."
 }

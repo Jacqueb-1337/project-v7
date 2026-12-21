@@ -21,5 +21,5 @@
     "maintainer":  "Project V7",
     "tested":  true,
     "playable":  true,
-    "notes":  "Mario 64 gameplay confirmed with recompiler workaround; controller hardware unverified."
+    "notes":  "Mario 64 gameplay confirmed with recompiler workaround; Back opens the emulator menu; controller hardware unverified."
 }

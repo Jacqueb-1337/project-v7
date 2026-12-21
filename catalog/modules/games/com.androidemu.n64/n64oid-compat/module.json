@@ -1,9 +1,9 @@
 {
     "id":  "n64oid-compat",
     "name":  "N64oid compatibility and ROM storage",
-    "version":  "0.1.0",
+    "version":  "0.1.1",
     "kind":  "game",
-    "description":  "N64oid 2.7: hash-checked recompiler workaround and dedicated ROM import.",
+    "description":  "N64oid 2.7: hash-checked recompiler workaround, dedicated ROM import, and Back-to-menu remap.",
     "targets":  {
                     "abis":  [
                                  "armeabi-v7a"

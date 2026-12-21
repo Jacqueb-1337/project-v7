@@ -387,7 +387,7 @@ public final class MainActivity extends Activity {
 
     private void updateModuleFocus() {
         if (moduleLauncher == null || !moduleContentAttached || moduleFault != null || storageRecoveryActive) return;
-        boolean paused = storageRecoveryActive || (pauseOnFocusLoss() && (!activityResumed || !hasWindowFocus()));
+        boolean paused = storageRecoveryActive || ((pauseOnFocusLoss() || n64oidMenuActive) && (!activityResumed || !hasWindowFocus()));
         if (modulePaused == paused) return;
         String method = paused ? "pause" : "resume";
         try {
@@ -402,8 +402,10 @@ public final class MainActivity extends Activity {
     public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
         if (!focused) cancelGuestTouch("focus lost");
-        if (moduleBackend) updateModuleFocus();
-        else if (baselineRunning) setGuestBackgrounded(
+        if (moduleBackend) {
+            if (focused) n64oidMenuActive = false;
+            updateModuleFocus();
+        } else if (baselineRunning) setGuestBackgrounded(
                 storageRecoveryActive || surfaceNeedsRebind ||
                 (pauseOnFocusLoss() && (!focused || !activityResumed)));
     }
@@ -673,7 +675,7 @@ public final class MainActivity extends Activity {
     }
 
     private static final int REQUEST_ROM_IMPORT=0x7061;
-    private boolean romImportEnabled, choosingRom, importingRom;
+    private boolean romImportEnabled, n64oidBackMenuEnabled, choosingRom, importingRom;
 
     private void openRomPicker(Intent intent) {
         if(!romImportEnabled||intent==null||!intent.getBooleanExtra("pv7.importRom",false))return;
@@ -730,7 +732,51 @@ public final class MainActivity extends Activity {
             return guest instanceof android.app.NativeActivity?null:guest;
         }catch(ReflectiveOperationException e){return null;}
     }
+    private boolean n64oidBackKeyDown, n64oidMenuActive;
+    /**
+     * N64oid's in-game HUD is its ActionBar, toggled by Back in its own
+     * EmulatorActivity. ARMbat hosts the guest without an ActionBar, so the
+     * original Back handler has nothing to show. Show N64oid's own options
+     * menu instead; it lists Load, Save, Settings, Fast forward/Normal,
+     * Cheats, Reset and Close and pauses the emulator while it is open.
+     *
+     * The menu is a PhoneWindow panel on a guest window the platform did not
+     * create. Once Back dismisses it the panel keeps its old decor view, so
+     * ask the Activity to invalidate its options menu first; that refreshes
+     * the panel before the next open on the following frame.
+     */
+    private boolean showN64oidMenu() {
+        if (!n64oidBackMenuEnabled) return false;
+        final Activity guest = javaGuestInput();
+        if (guest == null || guest.isFinishing() || guest.isDestroyed()
+                || !N64oidBackPolicy.isEmulatorActivity(guest.getClass().getName())) return false;
+        try {
+            guest.invalidateOptionsMenu();
+            guest.getWindow().getDecorView().postOnAnimation(() -> {
+                try {
+                    n64oidMenuActive = true;
+                    guest.openOptionsMenu();
+                    Log.i("PV7HOST", "N64oid back menu opened");
+                } catch (RuntimeException failure) {
+                    n64oidMenuActive = false;
+                    Log.w("PV7HOST", "N64oid back menu failed", failure);
+                }
+            });
+            return true;
+        } catch (RuntimeException failure) {
+            Log.w("PV7HOST", "N64oid back menu failed", failure);
+            return false;
+        }
+    }
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent e){
+        if(e.getKeyCode()==android.view.KeyEvent.KEYCODE_BACK){
+            if(e.getAction()==android.view.KeyEvent.ACTION_DOWN){
+                if(e.getRepeatCount()==0&&showN64oidMenu()){n64oidBackKeyDown=true;return true;}
+                if(n64oidBackKeyDown)return true;
+            }else if(e.getAction()==android.view.KeyEvent.ACTION_UP&&n64oidBackKeyDown){
+                n64oidBackKeyDown=false;return true;
+            }
+        }
         android.view.InputDevice device=e.getDevice(); int sources=device==null?e.getSource():device.getSources();
         if(e.getKeyCode()!=android.view.KeyEvent.KEYCODE_BACK&&(android.view.KeyEvent.isGamepadButton(e.getKeyCode())||(sources&android.view.InputDevice.SOURCE_GAMEPAD)==android.view.InputDevice.SOURCE_GAMEPAD||(sources&android.view.InputDevice.SOURCE_JOYSTICK)==android.view.InputDevice.SOURCE_JOYSTICK)){
             Activity guest=javaGuestInput();
@@ -1799,8 +1845,15 @@ public final class MainActivity extends Activity {
         configureHostOptions();
         if ("com.androidemu.n64".equals(hostProperties.getProperty("guest.package"))) {
             try (java.io.InputStream marker = getAssets().open("pv7/n64oid.properties")) {
+                Properties n64oid = new Properties();
+                n64oid.load(marker);
                 romImportEnabled = true;
-            } catch (java.io.IOException absent) { romImportEnabled = false; }
+                n64oidBackMenuEnabled = N64oidBackPolicy.menuEnabled(
+                        n64oid, hostProperties.getProperty("guest.package"));
+            } catch (java.io.IOException absent) {
+                romImportEnabled = false;
+                n64oidBackMenuEnabled = false;
+            }
         }
         if(savedInstanceState!=null) choosingRom=savedInstanceState.getBoolean("pv7.rom.picking");
         moduleSettings.registerProperties(hostProperties);
@@ -1976,6 +2029,7 @@ public final class MainActivity extends Activity {
     @Override
     public void onBackPressed() {
         if(storageRecoveryActive)return;
+        if(showN64oidMenu())return;
         if (moduleBackend && Boolean.TRUE.equals(invokeModuleHook("pv7.backend.backMethod"))) return;
         super.onBackPressed();
     }
