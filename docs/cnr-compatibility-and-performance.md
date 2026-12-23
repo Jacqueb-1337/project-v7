@@ -11,9 +11,9 @@
 
 | Mod | Version |
 | --- | --- |
-| CNRMod | 4.2.56 |
-| CNRModManager | 1.6.6 |
-| CNRSettingsMod | 3.1.111 |
+| CNRMod | 4.2.66 |
+| CNRModManager | 1.6.15 |
+| CNRSettingsMod | 3.1.120 |
 | GraphicsSettings | 0.1.1 |
 
 `scripts/sync_cnr_recommended.py --source-mods <path-to-cnr-revived-web/mods>`
@@ -34,7 +34,7 @@ Catalog downloads use unchanged module-manifest text as a payload cache key. Eve
 - One Shipment MW spawn on the verified PV7 host passed an on-device forward-movement/jump smoke test without falling through the ground. The full 31-spawn route and collision validation remains open.
 - CPU usage was approximately one full host core, mostly the `CNR64-Harness` thread. GPU utilization about 9%, process PSS about 1.47 GB with about 0.64 GB swap. CPU sensor about 91 C, skin sensor 44 C. The test process was stopped to cool the phone.
 - The current code uses one `Dynarmic::A32::Jit` instance with a cooperative guest-thread scheduler; guest threads are not currently each run on distinct host CPU cores. Parallel JIT compilation may reduce stalls but not necessarily average game-loop cost; fully parallel guest execution would require per-thread execution contexts, shared memory coherence, code-cache and Mono-JIT invalidation safety, guest mutex/condition emulation and deterministic regression testing.
-- Recommended next A/B: profile translated block compilation, guest scheduling, cache misses/flushes and slow frames; then test background compilation or native work partitioning in an isolated build. Preserve the CNR content heap and cooperative worker-wait behavior. ARM64 block linking is currently disabled by a development flag in the working CNR native build, so test enabling it in isolation only.
+- Recommended next A/B: profile translated block compilation, guest scheduling, cache misses/flushes and slow frames; then test background compilation or native work partitioning in an isolated build. Preserve the CNR content heap and cooperative worker-wait behavior. The CNR module enables direct ARM64 block linking (`property.pv7.flag.disableBlockLinking=false`), matching the native default; keep A/B testing it in isolation when changing the pinned host. The cooperative frame-sleep hook is also enabled (`property.pv7.flag.frameSleepDeadline=true`) and uses `address.unity.frame_sleep_return` from the CNR payload.
 - Current local Android Gradle unit tests are blocked by unauthorized access (HTTP 401) to the upstream `app.morphe:morphe-patcher:1.15.0` private Maven package. Offline hash/catalog validation is green, but a full APK assembly/unit test and install have **not** been run for this new catalog release. Do not claim a new APK was tested on-device.
 
 ## Future refactors
