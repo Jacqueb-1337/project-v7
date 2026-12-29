@@ -1,7 +1,7 @@
 {
   "id": "minecraft-demo-remote-lan",
   "name": "Minecraft Demo Remote LAN Discovery",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "kind": "game",
   "description": "Adds an optional supervisor setting to find Minecraft PE Demo worlds at a remote IPv4 address. Remote discovery is off by default.",
   "targets": {

@@ -1,14 +1,15 @@
+diff --git a/runtime/src/kernel/guest_kernel.cpp b/runtime/src/kernel/guest_kernel.cpp
 --- a/runtime/src/kernel/guest_kernel.cpp
 +++ b/runtime/src/kernel/guest_kernel.cpp
-@@ -25,6 +25,7 @@
- #include <net/if.h>
- #include <netdb.h>
- #include <netinet/in.h>
+@@ -20,6 +20,7 @@
+ #include <android/log.h>
+ 
+ #include "armbat/log.h"
 +#include <arpa/inet.h>
- #include <poll.h>
- #include <sched.h>
- #include <sys/epoll.h>
-@@ -2941,6 +2942,31 @@
+ #include <dirent.h>
+ #include <fcntl.h>
+ #include <linux/futex.h>
+@@ -2946,6 +2947,31 @@ std::int32_t GuestKernel::Dispatch(std::uint32_t number, const std::uint32_t* ar
                  return -EFAULT;
              }
              std::memcpy(&peer, arena_.Ptr(address), peer_length);

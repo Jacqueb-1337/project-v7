@@ -206,9 +206,12 @@ and surfaces. The candidate was tested only as a temporary bind mount
 over an existing installation; the shipped DEX payload and package were
 not rebuilt. Minecraft PE Demo 0.2.1 was also retested by patching it on
 the same device with this catalog: the menu rendered and Creative mode
-generated and rendered a world when the 0.3.24 runtime was loaded over
-the installed wrapper. Fresh patches of that profile currently receive
-the older `libarmbat_jni.so` bundled in the `minecraft-demo-remote-lan`
-0.1.0 payload, which overrides armbat-compat and lacks current JNI entry
-points; rebuilding or dropping that stale payload is tracked separately.
-No other ARMbat games have been retested yet.
+generated and rendered a world. The `minecraft-demo-remote-lan` module
+embeds a full ARMbat runtime copy, so 0.1.1 rebuilds that library from
+the 0.3.24 source plus its `remote-lan.patch` (8,040,088 bytes,
+SHA-256 `2512d93a66cf991b5f1cb1951ffbe1907fe1425c8f540a93f89e27a0ecf14ed6`),
+replacing the pre-modular 0.1.0 library that lacked current JNI entry
+points. Because the module overrides armbat-compat's native payload, it
+must be rebuilt whenever ARMbat changes. Re-patching Minecraft PE Demo
+0.2.1 with 0.1.1 rendered the menu and a Creative world without any
+temporary mount. No other ARMbat games have been retested yet.
