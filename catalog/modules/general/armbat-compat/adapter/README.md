@@ -204,5 +204,11 @@ title screen and the 3D welcome scene showed textured Sciaparelli and
 environment, where the unfixed 0.3.23 runtime showed a white silhouette
 and surfaces. The candidate was tested only as a temporary bind mount
 over an existing installation; the shipped DEX payload and package were
-not rebuilt. Existing ARMbat games have not yet been retested with the
-replacement native runtime.
+not rebuilt. Minecraft PE Demo 0.2.1 was also retested by patching it on
+the same device with this catalog: the menu rendered and Creative mode
+generated and rendered a world when the 0.3.24 runtime was loaded over
+the installed wrapper. Fresh patches of that profile currently receive
+the older `libarmbat_jni.so` bundled in the `minecraft-demo-remote-lan`
+0.1.0 payload, which overrides armbat-compat and lacks current JNI entry
+points; rebuilding or dropping that stale payload is tracked separately.
+No other ARMbat games have been retested yet.
