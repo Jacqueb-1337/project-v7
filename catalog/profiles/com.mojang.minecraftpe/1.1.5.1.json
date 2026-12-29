@@ -1,0 +1,22 @@
+{
+  "id": "minecraftpe-1.1.5.1-armbat",
+  "packageId": "com.mojang.minecraftpe",
+  "versions": [
+    "1.1.5.1"
+  ],
+  "abis": [
+    "armeabi-v7a"
+  ],
+  "engines": [
+    "armbat"
+  ],
+  "recommendedModules": [
+    "core-compat",
+    "armbat-compat"
+  ],
+  "blacklist": [],
+  "maintainer": "Project V7",
+  "tested": true,
+  "playable": true,
+  "notes": "Minecraft Pocket Edition 1.1.5.1 reached the main menu, created and saved a Survival world, reopened it, and rendered gameplay with touch controls on the tested Android device. Audio, multiplayer/LAN, and other devices remain unverified."
+}
