@@ -1,0 +1,19 @@
+diff --git a/app/src/main/java/dev/armbat/GuestLauncher.kt b/app/src/main/java/dev/armbat/GuestLauncher.kt
+--- a/app/src/main/java/dev/armbat/GuestLauncher.kt
++++ b/app/src/main/java/dev/armbat/GuestLauncher.kt
+@@ -1224,6 +1224,7 @@
+         GuestService.start(host)
+         stage(LaunchStage.SURFACE)
+         val targetSdk = prepared.targetSdk
++        Pv7LegacyFocus.begin(targetSdk)
+         // An application that declares an orientation gets the window it asked
+         // for. The platform rotates the whole activity for an application
+         // installed on the device, and a guest that asked for a landscape screen
+@@ -2229,6 +2230,7 @@
+      * next launch therefore starts from a fresh process.
+      */
+     private fun endWorld() {
++        Pv7LegacyFocus.restore()
+         if (!worldLoaded) {
+             return
+         }
