@@ -168,3 +168,19 @@ guest-range checks, bounded uniformCount). Existing permission, input,
 DEX and storage changes remain in place. Rebuild the native runtime from
 the pinned revision with NDK r28c; retest existing ARMbat games. The
 rebased runtime has not yet been gameplay tested.
+
+## Legacy soft-keyboard focus (0.3.23)
+
+Backports upstream ARMbat PRs #398 (shlesh) and #474 (pes2019futcr7).
+Archives targeting Android 8.1 and earlier get legacy first-view and
+zero-size focus behavior. The helper restores previous values at endWorld;
+missing or inaccessible framework fields are tolerated. Modern targets
+are unaffected.
+
+For source rebuilds apply patch 0022 after 0021 and copy Pv7LegacyFocus.java
+to app/src/main/java/dev/armbat/. For the pinned 0.3.22 DEX, compile the
+helper with javac --release 8, D8 --min-api 24, and run MergeLegacyFocus.java
+with smali-dexlib2 3.0.3 and Guava 32.0.1-android. Arguments: original DEX,
+helper DEX, output DEX. Exactly two launcher hooks and one helper are added.
+Run the JVM fixtures in focus-tests. Catalog and CNR checks passed.
+PV7 device keyboard behavior and hidden-API availability remain unverified.
