@@ -215,3 +215,19 @@ points. Because the module overrides armbat-compat's native payload, it
 must be rebuilt whenever ARMbat changes. Re-patching Minecraft PE Demo
 0.2.1 with 0.1.1 rendered the menu and a Creative world without any
 temporary mount. No other ARMbat games have been retested yet.
+
+## Fixed range instruction rewriting (0.3.25)
+
+Apply patch 0024 after 0023. `GuestDex` passed `registerCount` and
+`startRegister` to `ImmutableInstruction3rc` in swapped order; that
+constructor takes `startRegister` first. Range-form constructor and call
+rewrites therefore turned, for example, `invoke-direct/range {v24 .. v25}`
+into a call starting at `v2`, which ART rejected while creating the guest
+Activity. Fix both rewrite paths and bump `CACHE_VERSION` from 14 to 15 so
+existing cached rewritten DEX files are rebuilt. Rebuild `classes2.dex`
+from the 0.3.24 runtime with that fix (8,829,140 bytes, SHA-256
+`ad91128d43b77f0b9c2de872a4abbf5a94a71e102121a4a3da521bec7a51d62a`);
+native libraries, other DEX payloads and platform files are unchanged.
+Verified on the OnePlus 12R: full Minecraft Pocket Edition 1.1.5.1
+passed Activity creation and reached its main menu instead of failing
+with the ART verifier error and supervisor startup failure.
