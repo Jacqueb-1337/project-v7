@@ -1,0 +1,12 @@
+diff --git a/runtime/src/hle/guest_gles.cpp b/runtime/src/hle/guest_gles.cpp
+--- a/runtime/src/hle/guest_gles.cpp
++++ b/runtime/src/hle/guest_gles.cpp
+@@ -1105,6 +1105,8 @@ constexpr const char* kSafeExtensions[] = {
+     "GL_OES_fbo_render_mipmap",
+     "GL_OES_standard_derivatives",
+     "GL_EXT_texture_format_BGRA8888",
++    // Compressed uploads are forwarded to the native driver; advertise only formats it reports.
++    "GL_OES_compressed_ETC1_RGB8_texture",
+ };
+ 
+ bool ListsExtension(const std::string& driver, const char* name) {

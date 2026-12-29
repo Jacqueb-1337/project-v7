@@ -184,3 +184,25 @@ with smali-dexlib2 3.0.3 and Guava 32.0.1-android. Arguments: original DEX,
 helper DEX, output DEX. Exactly two launcher hooks and one helper are added.
 Run the JVM fixtures in focus-tests. Catalog and CNR checks passed.
 PV7 device keyboard behavior and hidden-API availability remain unverified.
+
+## Compressed ETC1 texture extension (0.3.24)
+
+Apply patch 0023 after 0022. The filtered GLES extension list omitted
+`GL_OES_compressed_ETC1_RGB8_texture` even on drivers that report it, so
+Let's Go to Mars! 1.1.0 (issue #51) skipped its compressed textures and
+rendered white surfaces and a white character silhouette. The entry is
+advertised only when the native driver already reports it; compressed
+uploads were already forwarded to the driver. Rebuild the native runtime
+from the pinned revision with NDK r28c, BIONIC=ON, static STL, ARM64
+API 31 RelWithDebInfo. Only `runtime/src/hle/guest_gles.cpp` differs from
+0.3.23; all DEX and other payloads are unchanged.
+
+The 0.3.24 `libarmbat_jni.so` is 8,039,752 bytes with SHA-256
+`ccd6e349799c81f00829931b0765b71426e1ad686a3f65d74bff0a23c8236712`.
+On the OnePlus 12R test device (CPH2611), the candidate restored the
+title screen and the 3D welcome scene showed textured Sciaparelli and
+environment, where the unfixed 0.3.23 runtime showed a white silhouette
+and surfaces. The candidate was tested only as a temporary bind mount
+over an existing installation; the shipped DEX payload and package were
+not rebuilt. Existing ARMbat games have not yet been retested with the
+replacement native runtime.
